@@ -90,6 +90,14 @@ dependencies {
     implementation("io.github.junkfood02.youtubedl-android:aria2c:0.18.1")   // fast multi-connection downloads
     implementation("androidx.documentfile:documentfile:1.0.1")               // save to any folder / SD card
 
+    // Phase 2/3: built-in player, vault unlock, QR code for "send to PC"
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-session:1.4.1")
+    implementation("androidx.media3:media3-ui:1.4.1")
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
+    implementation("com.google.zxing:core:3.5.3")
+
     // Unit tests
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")   // real org.json (Android's is only a stub in JVM tests)

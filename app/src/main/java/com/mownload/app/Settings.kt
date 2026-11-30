@@ -21,6 +21,21 @@ object Settings {
         subLangs = prefs.getString("sub_langs", null) ?: defaultSubLangs()
         wifiOnly = prefs.getBoolean("wifi_only", false)
         onboardingDone = prefs.getBoolean("onboarding_done", false)
+        nightOnly = prefs.getBoolean("night_only", false)
+        nightFrom = prefs.getInt("night_from", 60)    // 01:00
+        nightTo = prefs.getInt("night_to", 360)       // 06:00
+    }
+
+    /** Night downloads: only start downloads between [nightFrom] and [nightTo] (minutes since midnight) */
+    var nightOnly by mutableStateOf(false)
+        private set
+    var nightFrom by mutableStateOf(60)
+        private set
+    var nightTo by mutableStateOf(360)
+        private set
+    fun updateNight(enabled: Boolean, from: Int = nightFrom, to: Int = nightTo) {
+        nightOnly = enabled; nightFrom = from; nightTo = to
+        prefs.edit().putBoolean("night_only", enabled).putInt("night_from", from).putInt("night_to", to).apply()
     }
 
     /** Only download on Wi-Fi / unmetered networks (saves mobile data) */

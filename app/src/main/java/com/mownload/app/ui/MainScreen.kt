@@ -202,19 +202,24 @@ fun MainScreen(vm: MainViewModel) {
             )
         },
         bottomBar = {
-            NavigationBar {
-                NavigationBarItem(selected = tab == 0, onClick = { tab = 0 },
-                    icon = { Icon(Icons.Default.PlayArrow, null) }, label = { Text(stringResource(R.string.tab_browse)) })
-                NavigationBarItem(selected = tab == 1, onClick = { tab = 1 },
-                    icon = { Icon(Icons.Default.Home, null) },
-                    label = {
-                        Text(if (active > 0) stringResource(R.string.tab_download_count, active)
-                        else stringResource(R.string.tab_download))
-                    })
-                NavigationBarItem(selected = tab == 2, onClick = { tab = 2 },
-                    icon = { Icon(Icons.Default.List, null) }, label = { Text(stringResource(R.string.tab_history)) })
-                NavigationBarItem(selected = tab == 3, onClick = { tab = 3 },
-                    icon = { Icon(Icons.Default.Settings, null) }, label = { Text(stringResource(R.string.tab_settings)) })
+            Column {
+                MiniPlayer()
+                NavigationBar {
+                    NavigationBarItem(selected = tab == 0, onClick = { tab = 0 },
+                        icon = { Icon(Icons.Default.PlayArrow, null) }, label = { Text(stringResource(R.string.tab_browse)) })
+                    NavigationBarItem(selected = tab == 1, onClick = { tab = 1 },
+                        icon = { Icon(Icons.Default.Home, null) },
+                        label = {
+                            Text(if (active > 0) stringResource(R.string.tab_download_count, active)
+                            else stringResource(R.string.tab_download), maxLines = 1)
+                        })
+                    NavigationBarItem(selected = tab == 2, onClick = { tab = 2 },
+                        icon = { Text("♪", fontSize = 20.sp) }, label = { Text(stringResource(R.string.tab_music)) })
+                    NavigationBarItem(selected = tab == 3, onClick = { tab = 3 },
+                        icon = { Icon(Icons.Default.List, null) }, label = { Text(stringResource(R.string.tab_history)) })
+                    NavigationBarItem(selected = tab == 4, onClick = { tab = 4 },
+                        icon = { Icon(Icons.Default.Settings, null) }, label = { Text(stringResource(R.string.tab_settings)) })
+                }
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -236,7 +241,8 @@ fun MainScreen(vm: MainViewModel) {
                         vm.url = link; vm.search(); tab = 1   // open it in the Download tab, ready to pick a quality
                     }
                     1 -> HomeTab(vm, tasks, snackbar)
-                    2 -> HistoryTab()
+                    2 -> MusicTab()
+                    3 -> HistoryTab()
                     else -> SettingsTab()
                 }
                 if (tab != 0) DisposableEffect(Unit) { browser.webView?.onPause(); onDispose { } }
@@ -382,7 +388,9 @@ private fun HomeTab(vm: MainViewModel, tasks: List<Task>, snackbar: SnackbarHost
 
         item { DownloadsHeader(tasks, Settings.wifiOnly && !unmetered) }
         if (tasks.isEmpty()) item { Text(stringResource(R.string.no_downloads), color = muted, fontSize = 13.sp) }
-        items(tasks, key = { it.id }) { t -> TaskCard(t, Settings.wifiOnly && !unmetered) }
+        items(tasks, key = { it.id }) { t ->
+            TaskCard(t, Settings.wifiOnly && !unmetered, if (DownloadManager.waitingForNight) Settings.nightFrom else null)
+        }
     }
 }
 
@@ -532,8 +540,9 @@ private fun DownloadsHeader(tasks: List<Task>, waitingWifi: Boolean) {
 }
 
 @Composable
-private fun TaskCard(t: Task, waitingWifi: Boolean) {
+private fun TaskCard(t: Task, waitingWifi: Boolean, nightStart: Int?) {
     val ctx = LocalContext.current
+    val history by History.items.collectAsState()
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(12.dp)) {
             Row {
@@ -558,7 +567,11 @@ private fun TaskCard(t: Task, waitingWifi: Boolean) {
                 if (t.eta >= 0) append(" • " + stringResource(R.string.eta, fmtTime(t.eta.toDouble())))
             }
             val status = when (t.state) {
-                TaskState.QUEUED -> if (waitingWifi) stringResource(R.string.waiting_wifi) else stringResource(R.string.st_queued)
+                TaskState.QUEUED -> when {
+                    waitingWifi -> stringResource(R.string.waiting_wifi)
+                    nightStart != null -> stringResource(R.string.waiting_schedule, com.mownload.app.NightWindow.label(nightStart))
+                    else -> stringResource(R.string.st_queued)
+                }
                 TaskState.RUNNING -> t.message.ifEmpty { running }
                 TaskState.PROCESSING -> t.message.ifEmpty { stringResource(R.string.st_processing) }
                 TaskState.PAUSED -> stringResource(R.string.st_paused, t.progress.toInt())
@@ -583,8 +596,12 @@ private fun TaskCard(t: Task, waitingWifi: Boolean) {
                     }
                     TaskState.DONE -> {
                         TextButton(onClick = { DownloadManager.remove(t.id) }) { Text(stringResource(R.string.remove)) }
-                        Button(onClick = { t.resultUri?.let { openFile(ctx, Uri.parse(it)) } },
-                            colors = ButtonDefaults.buttonColors(containerColor = Coral)) { Text(stringResource(R.string.open)) }
+                        Button(onClick = {
+                            // play inside Mownload when possible, otherwise hand it to another app
+                            val h = history.firstOrNull { it.uri == t.resultUri }
+                            if (h != null && com.mownload.app.player.MediaKinds.isPlayable(h.fileName)) playFromHistory(ctx, history, h)
+                            else t.resultUri?.let { openFile(ctx, Uri.parse(it)) }
+                        }, colors = ButtonDefaults.buttonColors(containerColor = Coral)) { Text(stringResource(R.string.open)) }
                     }
                     TaskState.CANCELLED -> TextButton(onClick = { DownloadManager.remove(t.id) }) { Text(stringResource(R.string.remove)) }
                     TaskState.PROCESSING -> {}
@@ -598,17 +615,28 @@ private fun TaskCard(t: Task, waitingWifi: Boolean) {
 
 @Composable
 private fun HistoryTab() {
+    var screen by rememberSaveable { mutableStateOf("list") }   // "list" | "vault" | "storage"
+    when (screen) {
+        "vault" -> { VaultScreen { screen = "list" }; return }
+        "storage" -> { StorageScreen { screen = "list" }; return }
+    }
     val items by History.items.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf<HistoryItem?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val movedMsg = stringResource(R.string.moved_to_vault)
     val shown = if (query.isBlank()) items else items.filter {
         it.title.contains(query, true) || it.fileName.contains(query, true) || it.folder.contains(query, true)
     }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+                OutlinedButton(onClick = { screen = "vault" }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.vault)) }
+                OutlinedButton(onClick = { screen = "storage" }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.storage)) }
+            }
             OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
                 modifier = Modifier.fillMaxWidth(), placeholder = { Text(stringResource(R.string.history_search)) },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
@@ -631,11 +659,32 @@ private fun HistoryTab() {
                             Formatter.formatShortFileSize(ctx, h.sizeBytes) + " • " + qualityLabel(h.quality).substringBefore(" ("),
                         color = muted, fontSize = 12.sp)
                     Text("📁 ${h.folder}", color = muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                        TextButton(onClick = { confirmDelete = h }) { Text(stringResource(R.string.delete)) }
-                        TextButton(onClick = { shareFile(ctx, Uri.parse(h.uri)) }) { Text(stringResource(R.string.share)) }
-                        Button(onClick = { openFile(ctx, Uri.parse(h.uri)) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Coral)) { Text(stringResource(R.string.open)) }
+                    Row(horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()) {
+                        var menu by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, null) }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.open_with)) },
+                                    onClick = { menu = false; openFile(ctx, Uri.parse(h.uri)) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.share)) },
+                                    onClick = { menu = false; shareFile(ctx, Uri.parse(h.uri)) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.move_to_vault)) }, onClick = {
+                                    menu = false
+                                    scope.launch {
+                                        if (com.mownload.app.Vault.moveIn(ctx, h)) Toast.makeText(ctx, movedMsg, Toast.LENGTH_SHORT).show()
+                                    }
+                                })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.delete)) },
+                                    onClick = { menu = false; confirmDelete = h })
+                            }
+                        }
+                        Button(onClick = {
+                            if (com.mownload.app.player.MediaKinds.isPlayable(h.fileName)) playFromHistory(ctx, items, h)
+                            else openFile(ctx, Uri.parse(h.uri))
+                        }, colors = ButtonDefaults.buttonColors(containerColor = Coral)) {
+                            Text(stringResource(if (com.mownload.app.player.MediaKinds.isPlayable(h.fileName)) R.string.play else R.string.open))
+                        }
                     }
                 }
             }
@@ -742,6 +791,15 @@ private fun SettingsTab() {
             SwitchRow("📶 " + stringResource(R.string.wifi_only), stringResource(R.string.wifi_only_hint), Settings.wifiOnly) {
                 Settings.updateWifiOnly(it); if (!it) DownloadManager.pump()
             }
+            SwitchRow(stringResource(R.string.schedule_title), stringResource(R.string.schedule_hint), Settings.nightOnly) {
+                Settings.updateNight(it); DownloadManager.pump()
+            }
+            if (Settings.nightOnly) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.schedule_from))
+                HourPicker(Settings.nightFrom) { Settings.updateNight(true, from = it); DownloadManager.pump() }
+                Text(stringResource(R.string.schedule_to))
+                HourPicker(Settings.nightTo) { Settings.updateNight(true, to = it); DownloadManager.pump() }
+            }
             Spacer(Modifier.height(8.dp))
             Text(stringResource(R.string.at_once))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -783,6 +841,19 @@ private fun SettingsTab() {
                     is UpdateState.Failed -> if (s.info == null) stringResource(R.string.update_failed, s.message) else ""
                     else -> ""
                 }, color = muted, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HourPicker(minutes: Int, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { open = true }) { Text(com.mownload.app.NightWindow.label(minutes)) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            (0 until 24).forEach { h ->
+                DropdownMenuItem(text = { Text(com.mownload.app.NightWindow.label(h * 60)) }, onClick = { onPick(h * 60); open = false })
             }
         }
     }

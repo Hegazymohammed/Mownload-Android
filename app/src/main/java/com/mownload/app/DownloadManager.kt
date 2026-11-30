@@ -89,6 +89,10 @@ object DownloadManager {
     /** Wi-Fi only is on and we're on mobile data -> queued downloads wait */
     val waitingForWifi get() = Settings.wifiOnly && !_unmetered.value
 
+    /** Night downloads is on and it's outside the chosen hours -> queued downloads wait */
+    val waitingForNight get() = Settings.nightOnly &&
+        !NightWindow.isInside(NightWindow.minuteOfDay(System.currentTimeMillis()), Settings.nightFrom, Settings.nightTo)
+
     // ------------------------------------------------------------------ public actions
 
     fun enqueue(items: List<Triple<String, String, String>>, quality: String, subFolder: String,
@@ -154,6 +158,11 @@ object DownloadManager {
     fun pump() {
         if (!MownloadApp.engineReady.isCompleted) return
         if (waitingForWifi) return   // they start automatically when Wi-Fi connects
+        if (waitingForNight) {       // night downloads: wake up when the window opens
+            if (_tasks.value.any { it.state == TaskState.QUEUED })
+                ScheduleReceiver.arm(appContext, NightWindow.nextStart(System.currentTimeMillis(), Settings.nightFrom))
+            return
+        }
         synchronized(lock) {
             val running = _tasks.value.count { it.isActive }
             val free = atOnce - running

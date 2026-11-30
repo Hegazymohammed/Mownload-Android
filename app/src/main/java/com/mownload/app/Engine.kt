@@ -183,6 +183,8 @@ object Engine {
             req.addOption("--audio-format", "mp3")
             req.addOption("--audio-quality", "192K")
             req.addOption("--embed-metadata")
+            req.addOption("--embed-thumbnail")             // cover art for the Music tab / lock screen
+            req.addOption("--convert-thumbnails", "jpg")
         } else {
             req.addOption("-f", "bv*+ba/b")
             req.addOption("--merge-output-format", "mp4")

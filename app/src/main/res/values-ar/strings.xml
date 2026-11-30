@@ -155,6 +155,53 @@
     <string name="notif_waiting">%1$d في الانتظار</string>
     <string name="notif_channel">التنزيلات</string>
 
+    <!-- player + music (phase 2) -->
+    <string name="tab_music">الموسيقى</string>
+    <string name="play_all">▶  تشغيل الكل</string>
+    <string name="shuffle">🔀  تشغيل عشوائي</string>
+    <string name="music_empty">تظهر هنا الأغاني التي تنزّلها بصيغة MP3.</string>
+    <string name="music_count">%1$d أغنية</string>
+    <string name="sleep_timer">مؤقت النوم</string>
+    <string name="sleep_minutes">%1$d دقيقة</string>
+    <string name="sleep_off">إيقاف المؤقت</string>
+    <string name="sleep_active">🌙 يتوقف عند %1$s</string>
+    <string name="play">تشغيل</string>
+    <string name="open_with">فتح باستخدام…</string>
+    <string name="stop">إيقاف</string>
+
+    <!-- vault -->
+    <string name="vault">🔒 الخزنة الخاصة</string>
+    <string name="vault_title">الخزنة الخاصة</string>
+    <string name="vault_unlock">فتح الخزنة</string>
+    <string name="vault_unlock_sub">استخدم البصمة أو الوجه أو قفل الشاشة</string>
+    <string name="vault_no_lock">اضبط قفلًا للشاشة (رمز PIN أو نمط أو بصمة) على هاتفك لاستخدام الخزنة.</string>
+    <string name="vault_empty">الملفات التي تنقلها إلى هنا تكون مخفية عن المعرض والتطبيقات الأخرى.</string>
+    <string name="move_to_vault">نقل إلى الخزنة</string>
+    <string name="moved_to_vault">تم النقل إلى الخزنة الخاصة</string>
+    <string name="move_out">إعادة إلى التنزيلات</string>
+    <string name="moved_out">تمت الإعادة إلى التنزيلات</string>
+    <string name="lock">🔒 قفل</string>
+    <string name="vault_delete_text">سيتم حذف «%1$s» نهائيًا.</string>
+
+    <!-- storage -->
+    <string name="storage">📊 المساحة</string>
+    <string name="storage_title">المساحة</string>
+    <string name="storage_used">تنزيلات Mownload: %1$s</string>
+    <string name="storage_free">المساحة الحرة على الهاتف: %1$s</string>
+    <string name="biggest">أكبر الملفات</string>
+    <string name="duplicates">تكرارات محتملة</string>
+    <string name="no_duplicates">لا توجد تكرارات 🎉</string>
+    <string name="delete_selected">حذف المحدد (%1$d)</string>
+    <string name="freed">تم تحرير %1$s</string>
+    <string name="close">إغلاق</string>
+
+    <!-- night downloads -->
+    <string name="schedule_title">🌙 التنزيل الليلي</string>
+    <string name="schedule_hint">أضف التنزيلات في أي وقت، ولن تبدأ إلا بين هاتين الساعتين، مثلًا عندما تكون البيانات أرخص.</string>
+    <string name="schedule_from">من</string>
+    <string name="schedule_to">إلى</string>
+    <string name="waiting_schedule">مجدول في %1$s</string>
+
     <!-- errors -->
     <string name="err_unsupported">لم يتم العثور على فيديو في هذه الصفحة (أو أن الموقع غير مدعوم).</string>
     <string name="err_network">مشكلة في الشبكة. تحقّق من اتصالك بالإنترنت وحاول مرة أخرى.</string>

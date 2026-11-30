@@ -2,15 +2,16 @@ package com.mownload.app
 
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import com.mownload.app.ui.MainScreen
 import com.mownload.app.ui.MainViewModel
 import com.mownload.app.ui.MownloadTheme
 
-class MainActivity : ComponentActivity() {
+// FragmentActivity (a ComponentActivity) is needed for the fingerprint / PIN prompt of the vault
+class MainActivity : FragmentActivity() {
     private val vm: MainViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -18,6 +19,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         handleShare(intent)
         setContent { MownloadTheme { MainScreen(vm) } }
+    }
+
+    /** The vault locks again whenever Mownload goes to the background. */
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) Vault.setUnlocked(false)
     }
 
     override fun onNewIntent(intent: Intent) {

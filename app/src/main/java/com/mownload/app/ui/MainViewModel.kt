@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    var tab by mutableStateOf(0)   // 0 Browse, 1 Download, 2 History, 3 Settings
+    var tab by mutableStateOf(0)   // 0 Browse, 1 Download, 2 Music, 3 History, 4 Settings
     var url by mutableStateOf(prefs.getString("last_url", "") ?: "")
     var loading by mutableStateOf(false)
         private set

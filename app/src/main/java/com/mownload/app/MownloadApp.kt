@@ -23,6 +23,7 @@ class MownloadApp : Application() {
         Settings.init(this)
         Engine.appContext = this
         History.init(this)
+        com.mownload.app.Vault.init(this)
         DownloadManager.init(this)
         appScope.launch(Dispatchers.IO) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(

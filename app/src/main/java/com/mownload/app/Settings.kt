@@ -19,6 +19,42 @@ object Settings {
         saveTreeLabel = prefs.getString("save_tree_label", null)
         subMode = prefs.getString("sub_mode", "off") ?: "off"
         subLangs = prefs.getString("sub_langs", null) ?: defaultSubLangs()
+        wifiOnly = prefs.getBoolean("wifi_only", false)
+        onboardingDone = prefs.getBoolean("onboarding_done", false)
+    }
+
+    /** Only download on Wi-Fi / unmetered networks (saves mobile data) */
+    var wifiOnly by mutableStateOf(false)
+        private set
+    fun updateWifiOnly(v: Boolean) { wifiOnly = v; prefs.edit().putBoolean("wifi_only", v).apply() }
+
+    /** First-run guide shown? */
+    var onboardingDone by mutableStateOf(true)
+        private set
+    fun finishOnboarding() { onboardingDone = true; prefs.edit().putBoolean("onboarding_done", true).apply() }
+
+    /** Last link offered from the clipboard, so the same one isn't offered twice */
+    var lastClipboardLink: String?
+        get() = prefs.getString("last_clip", null)
+        set(v) { prefs.edit().putString("last_clip", v).apply() }
+
+    /** App update check: at most once a day, automatically */
+    fun shouldCheckAppUpdate(): Boolean =
+        System.currentTimeMillis() - prefs.getLong("last_app_update_check", 0) > 24L * 3600 * 1000
+    fun markAppUpdateChecked() = prefs.edit().putLong("last_app_update_check", System.currentTimeMillis()).apply()
+
+    /** App language: "" = follow the phone, "en" or "ar". Uses Android 13+ per-app languages. */
+    fun currentLanguage(context: Context): String =
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            context.getSystemService(android.app.LocaleManager::class.java).applicationLocales.toLanguageTags()
+                .substringBefore(',').substringBefore('-')
+        else ""
+
+    fun setLanguage(context: Context, tag: String) {
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            context.getSystemService(android.app.LocaleManager::class.java).applicationLocales =
+                if (tag.isEmpty()) android.os.LocaleList.getEmptyLocaleList() else android.os.LocaleList.forLanguageTags(tag)
+        }
     }
 
     /** "system" (follow the phone), "light" or "dark" */

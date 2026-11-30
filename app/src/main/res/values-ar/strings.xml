@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mownload</string>
+    <string name="share_label">تنزيل باستخدام Mownload</string>
+
+    <!-- tabs -->
+    <string name="tab_browse">تصفّح</string>
+    <string name="tab_download">تنزيل</string>
+    <string name="tab_download_count">تنزيل (%1$d)</string>
+    <string name="tab_history">السجل</string>
+    <string name="tab_settings">الإعدادات</string>
+
+    <!-- download tab -->
+    <string name="paste_hint">الصق رابط فيديو أو قائمة تشغيل…</string>
+    <string name="clear">مسح</string>
+    <string name="paste">لصق</string>
+    <string name="search">بحث</string>
+    <string name="reading_link">جارٍ قراءة الرابط…</string>
+    <string name="preparing_engine">جارٍ تجهيز محرك التنزيل…</string>
+    <string name="engine_failed">تعذّر تشغيل محرك التنزيل: %1$s</string>
+    <string name="selected_of">تم تحديد %1$d من %2$d</string>
+    <string name="all">الكل</string>
+    <string name="none">لا شيء</string>
+    <string name="no_downloads">لا توجد تنزيلات بعد. نصيحة: في يوتيوب اضغط مشاركة ← Mownload.</string>
+    <string name="playlist_meta">قائمة تشغيل • %1$d فيديو</string>
+    <string name="quality">الجودة</string>
+    <string name="quality_best">الأفضل</string>
+    <string name="quality_audio">صوت فقط (MP3)</string>
+    <string name="choose_quality">اختر الجودة</string>
+    <string name="size_unknown">الحجم غير معروف</string>
+    <string name="size_approx">≈ %1$s</string>
+    <string name="subtitles">الترجمة</string>
+    <string name="sub_off">إيقاف</string>
+    <string name="sub_file">ملف srt منفصل</string>
+    <string name="sub_embed">مدمجة في الفيديو</string>
+    <string name="sub_langs_label">اللغات (مثل ar,en)</string>
+    <string name="sub_playlist_note">يتم التحقق من ترجمة كل فيديو عند تنزيله.</string>
+    <string name="sub_available">المتاح: %1$s</string>
+    <string name="sub_auto_suffix">+ ترجمة تلقائية</string>
+    <string name="sub_only_auto">تتوفر ترجمة تلقائية فقط.</string>
+    <string name="sub_none">لا توجد ترجمة لهذا الفيديو.</string>
+    <string name="save_folder_named">الحفظ في مجلد باسم:</string>
+    <string name="saves_to">📁 يُحفظ في: %1$s</string>
+    <string name="btn_download">⬇  تنزيل</string>
+    <string name="btn_download_selected">⬇  تنزيل المحدد (%1$d)</string>
+    <string name="downloads">التنزيلات</string>
+    <string name="status_counts">%1$d قيد التنزيل • %2$d في الانتظار</string>
+    <string name="fast_mode_tag">⚡ الوضع السريع</string>
+    <string name="waiting_wifi">في انتظار شبكة Wi-Fi…</string>
+    <string name="pause_all">⏸  إيقاف الكل مؤقتًا</string>
+    <string name="resume_all">▶  استئناف الكل</string>
+    <string name="clear_finished">🧹  مسح المكتملة</string>
+    <string name="st_queued">في قائمة الانتظار…</string>
+    <string name="st_processing">جارٍ المعالجة…</string>
+    <string name="st_saving">جارٍ الحفظ…</string>
+    <string name="st_retrying">إعادة المحاولة بالوضع العادي…</string>
+    <string name="st_starting">جارٍ البدء…</string>
+    <string name="st_pausing">جارٍ الإيقاف المؤقت…</string>
+    <string name="st_paused">⏸ متوقف مؤقتًا عند %1$d%%</string>
+    <string name="st_done">✔ اكتمل</string>
+    <string name="st_cancelled">أُلغي</string>
+    <string name="progress_of">من %1$s</string>
+    <string name="eta">المتبقي %1$s</string>
+    <string name="pause">إيقاف مؤقت</string>
+    <string name="resume">استئناف</string>
+    <string name="cancel">إلغاء</string>
+    <string name="retry">إعادة المحاولة</string>
+    <string name="remove">إزالة</string>
+    <string name="open">فتح</string>
+    <string name="share">مشاركة</string>
+    <string name="delete">حذف</string>
+    <string name="added_one">أُضيف إلى التنزيلات</string>
+    <string name="added_many">أُضيف %1$d فيديو – %2$d في كل مرة</string>
+    <string name="select_one">اختر فيديو واحدًا على الأقل</string>
+    <string name="no_app_open">لا يوجد تطبيق لفتح هذا الملف</string>
+    <string name="file_gone">تم نقل الملف أو حذفه</string>
+    <string name="cant_share">لا يمكن مشاركة هذا الملف</string>
+
+    <!-- clipboard -->
+    <string name="clip_found">تم نسخ رابط:</string>
+    <string name="clip_download">نزّله</string>
+    <string name="dismiss">تجاهل</string>
+
+    <!-- history -->
+    <string name="history_search">ابحث في تنزيلاتك…</string>
+    <string name="history_count">%1$d من %2$d تنزيل • %3$s</string>
+    <string name="clear_list">مسح القائمة</string>
+    <string name="history_empty">ستظهر التنزيلات المكتملة هنا.</string>
+    <string name="delete_title">حذف هذا التنزيل؟</string>
+    <string name="delete_text">«%1$s»\n\n«حذف الملف» يزيله من هاتفك نهائيًا. «إزالة من القائمة» يُبقي الملف.</string>
+    <string name="delete_file">حذف الملف</string>
+    <string name="remove_from_list">إزالة من القائمة</string>
+    <string name="deleted">تم حذف الملف</string>
+    <string name="removed_only">أُزيل من القائمة (الملف لم يعد موجودًا)</string>
+    <string name="clear_title">مسح سجل التنزيلات؟</string>
+    <string name="clear_text">تبقى ملفاتك على الهاتف، وسيتم مسح هذه القائمة فقط.</string>
+
+    <!-- settings -->
+    <string name="set_appearance">المظهر</string>
+    <string name="theme_system">حسب إعداد الهاتف</string>
+    <string name="theme_light">فاتح</string>
+    <string name="theme_dark">داكن</string>
+    <string name="set_language">اللغة</string>
+    <string name="lang_system">لغة الهاتف</string>
+    <string name="lang_en">English</string>
+    <string name="lang_ar">العربية</string>
+    <string name="set_save_folder">مجلد الحفظ</string>
+    <string name="save_folder_hint">اختر أي مجلد، بما في ذلك بطاقة SD. تحصل قوائم التشغيل على مجلد خاص بداخله.</string>
+    <string name="choose_folder">اختيار مجلد</string>
+    <string name="use_default_folder">استخدام Download/Mownload</string>
+    <string name="set_network">السرعة والبيانات</string>
+    <string name="fast_mode">⚡ الوضع السريع</string>
+    <string name="fast_mode_hint">ينزّل كل ملف عبر 16 اتصالًا (aria2c). أوقفه إذا واجه أحد المواقع مشكلة.</string>
+    <string name="wifi_only">Wi-Fi فقط</string>
+    <string name="wifi_only_hint">الانتظار حتى الاتصال بشبكة Wi-Fi لتوفير بيانات الجوال.</string>
+    <string name="at_once">عدد التنزيلات في الوقت نفسه</string>
+    <string name="set_subtitles">الترجمة (الإعداد الافتراضي)</string>
+    <string name="set_about">حول التطبيق</string>
+    <string name="about_line">Mownload %1$s • يعمل بمحرك yt-dlp</string>
+    <string name="legal_line">نزّل فقط الفيديوهات التي يحق لك حفظها.</string>
+
+    <!-- updates -->
+    <string name="check_updates">التحقق من التحديثات</string>
+    <string name="checking">جارٍ التحقق…</string>
+    <string name="up_to_date">لديك أحدث إصدار</string>
+    <string name="update_available">يتوفر إصدار جديد %1$s</string>
+    <string name="update_now">تحديث</string>
+    <string name="later">لاحقًا</string>
+    <string name="update_downloading">جارٍ تنزيل التحديث… %1$d%%</string>
+    <string name="update_failed">فشل التحديث: %1$s</string>
+    <string name="allow_install">اسمح لـ Mownload بتثبيت التحديثات، ثم اضغط «تحديث» مرة أخرى.</string>
+
+    <!-- browser -->
+    <string name="browse_hint">ابحث في يوتيوب أو اكتب عنوان موقع</string>
+    <string name="back">رجوع</string>
+    <string name="home">الرئيسية</string>
+    <string name="reload">إعادة التحميل</string>
+    <string name="browse_title">من أين تريد التنزيل؟</string>
+    <string name="browse_tip">افتح فيديو، ثم اضغط ⬇ تنزيل.</string>
+
+    <!-- onboarding -->
+    <string name="ob_1_title">نزّل أي فيديو</string>
+    <string name="ob_1_text">يوتيوب وإنستغرام وتيك توك وفيسبوك وأكثر من 1000 موقع، بأي جودة أو بصيغة MP3.</string>
+    <string name="ob_2_title">طريقتان سهلتان</string>
+    <string name="ob_2_text">تصفّح داخل Mownload واضغط ⬇ تنزيل، أو من أي تطبيق اضغط مشاركة ← Mownload.</string>
+    <string name="ob_3_title">اعرف الحجم أولًا</string>
+    <string name="ob_3_text">اختر الجودة مع حجم الملف، واحفظ في Download/Mownload أو في أي مجلد تختاره.</string>
+    <string name="next">التالي</string>
+    <string name="skip">تخطٍّ</string>
+    <string name="get_started">ابدأ الآن</string>
+
+    <!-- notification -->
+    <string name="notif_starting">جارٍ بدء التنزيلات…</string>
+    <string name="notif_text">%1$d قيد التنزيل</string>
+    <string name="notif_waiting">%1$d في الانتظار</string>
+    <string name="notif_channel">التنزيلات</string>
+
+    <!-- errors -->
+    <string name="err_unsupported">لم يتم العثور على فيديو في هذه الصفحة (أو أن الموقع غير مدعوم).</string>
+    <string name="err_network">مشكلة في الشبكة. تحقّق من اتصالك بالإنترنت وحاول مرة أخرى.</string>
+    <string name="err_not_found">لم يتم العثور على هذا الفيديو. ربما حُذف، أو أن الرابط غير صحيح.</string>
+    <string name="err_drm">هذا الفيديو محمي بتقنية DRM ولا يمكن تنزيله.</string>
+    <string name="err_login">يتطلب هذا الفيديو تسجيل الدخول (خاص أو مقيّد بالعمر).</string>
+    <string name="err_no_videos">لم يتم العثور على فيديوهات قابلة للتنزيل في هذه الصفحة.</string>
+    <string name="err_generic">حدث خطأ ما</string>
+</resources>

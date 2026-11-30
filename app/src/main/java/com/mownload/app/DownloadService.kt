@@ -28,7 +28,7 @@ class DownloadService : Service() {
         if (!started) {
             started = true
             val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
-            ServiceCompat.startForeground(this, NOTIF_ID, build("Starting downloads…", 0, true), type)
+            ServiceCompat.startForeground(this, NOTIF_ID, build(getString(R.string.notif_starting), 0, true), type)
             scope.launch {
                 DownloadManager.tasks.collect { list ->   // StateFlow is conflated: slow collectors skip updates
                     val active = list.filter { it.isActive }
@@ -39,7 +39,9 @@ class DownloadService : Service() {
                         return@collect
                     }
                     val first = active.firstOrNull()
-                    val text = "${active.size} downloading" + (if (waiting > 0) " • $waiting waiting" else "") +
+                    val text = getString(R.string.notif_text, active.size) +
+                        (if (waiting > 0) " • " + getString(R.string.notif_waiting, waiting) else "") +
+                        (if (DownloadManager.waitingForWifi) " • " + getString(R.string.waiting_wifi) else "") +
                         (first?.let { "\n${it.title}" } ?: "")
                     getSystemService(NotificationManager::class.java)
                         .notify(NOTIF_ID, build(text, first?.progress?.toInt() ?: 0, first == null))
@@ -56,7 +58,7 @@ class DownloadService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(this, MownloadApp.CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Mownload")
+            .setContentTitle(getString(R.string.app_name))
             .setContentText(text.lineSequence().first())
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setProgress(100, progress, indeterminate)

@@ -10,17 +10,26 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -39,25 +48,46 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.mownload.app.R
 
 const val HOME_URL = "https://m.youtube.com/"
 
 /** Holds the browser between tab switches (the WebView itself is kept alive). */
 class BrowserState {
     var webView: WebView? = null
-    var url by mutableStateOf(HOME_URL)
+    var url by mutableStateOf("")
     var progress by mutableIntStateOf(100)
     var canGoBack by mutableStateOf(false)
+    var showHome by mutableStateOf(true)   // start page with site shortcuts
 }
+
+/** Shortcut tiles on the start page (no brand logos: a coloured letter for each site). */
+private data class Site(val name: String, val url: String, val color: Color)
+private val SITES = listOf(
+    Site("YouTube", "https://m.youtube.com/", Color(0xFFE53935)),
+    Site("Instagram", "https://www.instagram.com/", Color(0xFFC13584)),
+    Site("TikTok", "https://www.tiktok.com/", Color(0xFF111111)),
+    Site("Facebook", "https://m.facebook.com/watch/", Color(0xFF1877F2)),
+    Site("X", "https://x.com/", Color(0xFF333333)),
+    Site("Dailymotion", "https://www.dailymotion.com/", Color(0xFF0066DC)),
+    Site("Vimeo", "https://vimeo.com/watch", Color(0xFF1AB7EA)),
+    Site("SoundCloud", "https://m.soundcloud.com/", Color(0xFFFF5500)),
+    Site("Reddit", "https://www.reddit.com/r/videos/", Color(0xFFFF4500)),
+)
 
 /** True for pages Mownload can download: a video, a Short, or a playlist (YouTube or other sites). */
 fun isDownloadable(url: String): Boolean {
+    if (url.isBlank()) return false
     val u = Uri.parse(url)
     val host = u.host.orEmpty()
     if ("youtube.com" in host || "youtu.be" in host) {
@@ -77,7 +107,6 @@ fun cleanLink(url: String): String {
         val list = u.getQueryParameter("list")
         return when {
             u.path.orEmpty().startsWith("/shorts/") -> "https://www.youtube.com" + u.path
-            v != null && list != null && u.path.orEmpty().startsWith("/playlist") -> "https://www.youtube.com/playlist?list=$list"
             v != null -> "https://www.youtube.com/watch?v=$v"
             list != null -> "https://www.youtube.com/playlist?list=$list"
             else -> url
@@ -108,8 +137,7 @@ fun createWebView(context: Context, state: BrowserState): WebView = WebView(cont
     webChromeClient = object : WebChromeClient() {
         override fun onProgressChanged(view: WebView, newProgress: Int) { state.progress = newProgress }
     }
-    loadUrl(HOME_URL)
-    state.webView = this
+    state.webView = this   // pages load only when the user opens a site (fast start, saves data)
 }
 
 @Composable
@@ -117,9 +145,12 @@ fun BrowseTab(state: BrowserState, active: Boolean, onDownload: (String) -> Unit
     val focus = LocalFocusManager.current
     var text by remember { mutableStateOf("") }
     val web = state.webView
+    fun open(url: String) { state.showHome = false; web?.loadUrl(url) }
 
-    // back button goes back inside the browser first
-    BackHandler(enabled = active && state.canGoBack) { web?.goBack() }
+    // back button: inside the browser first, then back to the start page
+    BackHandler(enabled = active && !state.showHome) {
+        if (state.canGoBack) web?.goBack() else state.showHome = true
+    }
     // pause videos / timers while another tab is shown
     DisposableEffect(active) {
         if (active) web?.onResume() else web?.onPause()
@@ -128,17 +159,20 @@ fun BrowseTab(state: BrowserState, active: Boolean, onDownload: (String) -> Unit
 
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
-            IconButton(onClick = { web?.goBack() }, enabled = state.canGoBack) { Icon(Icons.Default.ArrowBack, "Back") }
-            IconButton(onClick = { web?.loadUrl(HOME_URL) }) { Icon(Icons.Default.Home, "YouTube home") }
+            IconButton(onClick = { if (state.canGoBack) web?.goBack() else state.showHome = true },
+                enabled = !state.showHome) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+            }
+            IconButton(onClick = { state.showHome = true }) { Icon(Icons.Default.Home, stringResource(R.string.home)) }
             OutlinedTextField(
                 value = text, onValueChange = { text = it }, singleLine = true,
-                placeholder = { Text("Search YouTube or type a website") },
+                placeholder = { Text(stringResource(R.string.browse_hint), fontSize = 14.sp) },
                 modifier = Modifier.weight(1f).padding(vertical = 4.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = {
                     focus.clearFocus()
                     val t = text.trim()
-                    if (t.isNotEmpty()) web?.loadUrl(
+                    if (t.isNotEmpty()) open(
                         when {
                             t.startsWith("http") -> t
                             t.contains('.') && !t.contains(' ') -> "https://$t"
@@ -146,11 +180,15 @@ fun BrowseTab(state: BrowserState, active: Boolean, onDownload: (String) -> Unit
                         })
                 }),
             )
-            IconButton(onClick = { web?.reload() }) { Icon(Icons.Default.Refresh, "Reload") }
+            IconButton(onClick = { web?.reload() }, enabled = !state.showHome) {
+                Icon(Icons.Default.Refresh, stringResource(R.string.reload))
+            }
         }
-        if (state.progress < 100) LinearProgressIndicator(
-            progress = { state.progress / 100f }, color = Red, modifier = Modifier.fillMaxWidth().height(2.dp))
-        Box(Modifier.weight(1f)) {
+        if (!state.showHome && state.progress < 100) LinearProgressIndicator(
+            progress = { state.progress / 100f }, color = Coral, modifier = Modifier.fillMaxWidth().height(2.dp))
+
+        if (state.showHome) StartPage { open(it) }
+        else Box(Modifier.weight(1f)) {
             if (web != null) AndroidView(factory = {
                 (web.parent as? android.view.ViewGroup)?.removeView(web)
                 web
@@ -158,10 +196,43 @@ fun BrowseTab(state: BrowserState, active: Boolean, onDownload: (String) -> Unit
             if (isDownloadable(state.url)) {
                 ExtendedFloatingActionButton(
                     onClick = { web?.onPause(); onDownload(cleanLink(state.url)) },
-                    containerColor = Red, contentColor = Color.White,
+                    containerColor = Coral, contentColor = Color.White,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-                ) { Text("⬇  Download", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium) }
+                ) {
+                    Text(stringResource(R.string.btn_download), fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium)
+                }
             }
+        }
+    }
+}
+
+/** Snaptube-style start page: big friendly tiles for the most-used sites. */
+@Composable
+private fun StartPage(onOpen: (String) -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Text(stringResource(R.string.browse_title), fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        Text(stringResource(R.string.browse_tip), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        Spacer(Modifier.height(16.dp))
+        SITES.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { site ->
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .clickable { onOpen(site.url) }.padding(vertical = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(Modifier.size(52.dp).clip(CircleShape).background(site.color), contentAlignment = Alignment.Center) {
+                            Text(site.name.take(1), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(site.name, fontSize = 13.sp, textAlign = TextAlign.Center, maxLines = 1)
+                    }
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+            Spacer(Modifier.height(12.dp))
         }
     }
 }

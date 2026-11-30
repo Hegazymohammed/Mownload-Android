@@ -2,6 +2,9 @@ package com.mownload.app
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.yausername.youtubedl_android.YoutubeDL
@@ -63,10 +66,28 @@ object DownloadManager {
     private val stateFile by lazy { File(appContext.filesDir, "downloads.json") }
     private fun workDir(id: String) = File(appContext.cacheDir, "work/$id").apply { mkdirs() }
 
+    private fun s(id: Int) = appContext.getString(id)
+
+    /** true on Wi-Fi / unmetered networks; downloads wait for it when "Wi-Fi only" is on */
+    private val _unmetered = MutableStateFlow(true)
+    val unmetered: StateFlow<Boolean> = _unmetered
+
     fun init(context: Context) {
         appContext = context.applicationContext
         restore()
+        val cm = appContext.getSystemService(ConnectivityManager::class.java)
+        _unmetered.value = !cm.isActiveNetworkMetered
+        cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                val free = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                if (free != _unmetered.value) { _unmetered.value = free; if (free) pump() }
+            }
+            override fun onLost(network: Network) { _unmetered.value = !cm.isActiveNetworkMetered }
+        })
     }
+
+    /** Wi-Fi only is on and we're on mobile data -> queued downloads wait */
+    val waitingForWifi get() = Settings.wifiOnly && !_unmetered.value
 
     // ------------------------------------------------------------------ public actions
 
@@ -86,7 +107,7 @@ object DownloadManager {
         when (t.state) {
             TaskState.QUEUED -> set(id) { it.copy(state = TaskState.PAUSED, userPaused = true) }
             TaskState.RUNNING -> {
-                set(id) { it.copy(userPaused = true, message = "Pausing…") }
+                set(id) { it.copy(userPaused = true, message = s(R.string.st_pausing)) }
                 stopProcess(id, TaskState.PAUSED)
             }
             else -> {}
@@ -106,7 +127,7 @@ object DownloadManager {
         val t = find(id) ?: return
         if (t.isActive) stopProcess(id, TaskState.CANCELLED)
         else if (!t.isFinished) {
-            set(id) { it.copy(state = TaskState.CANCELLED, message = "Cancelled") }
+            set(id) { it.copy(state = TaskState.CANCELLED, message = s(R.string.st_cancelled)) }
             workDir(id).deleteRecursively()
         }
         save()
@@ -132,6 +153,7 @@ object DownloadManager {
     /** Start waiting downloads, oldest first, while fewer than [atOnce] are running. */
     fun pump() {
         if (!MownloadApp.engineReady.isCompleted) return
+        if (waitingForWifi) return   // they start automatically when Wi-Fi connects
         synchronized(lock) {
             val running = _tasks.value.count { it.isActive }
             val free = atOnce - running
@@ -142,13 +164,13 @@ object DownloadManager {
     }
 
     private fun start(task: Task) {
-        set(task.id) { it.copy(state = TaskState.RUNNING, message = "Starting…") }
+        set(task.id) { it.copy(state = TaskState.RUNNING, message = s(R.string.st_starting)) }
         jobs[task.id] = MownloadApp.appScope.launch(Dispatchers.IO) {
             val dir = workDir(task.id)
             try {
                 val callback: (Float, Long, String) -> Unit = { progress, eta, line ->
                     if (Engine.isPostProcessing(line)) {
-                        set(task.id) { it.copy(state = TaskState.PROCESSING, progress = 100f, message = "Processing…") }
+                        set(task.id) { it.copy(state = TaskState.PROCESSING, progress = 100f, message = s(R.string.st_processing)) }
                     } else if (progress >= 0) {
                         set(task.id) {
                             if (it.state != TaskState.RUNNING) it else it.copy(
@@ -168,12 +190,12 @@ object DownloadManager {
                     // some sites don't like many connections: retry once in normal mode
                     if (!fast || stopReason.containsKey(task.id)) throw e
                     Log.w(MownloadApp.TAG, "fast mode failed, retrying normally: ${e.message}")
-                    set(task.id) { it.copy(message = "Retrying in normal mode…") }
+                    set(task.id) { it.copy(message = s(R.string.st_retrying)) }
                     YoutubeDL.getInstance().execute(
                         Engine.buildRequest(task.url, task.quality, dir, task.prefix, task.subMode, task.subLangs, false),
                         task.id, callback)
                 }
-                set(task.id) { it.copy(state = TaskState.PROCESSING, progress = 100f, message = "Saving…") }
+                set(task.id) { it.copy(state = TaskState.PROCESSING, progress = 100f, message = s(R.string.st_saving)) }
                 val files = Storage.publish(appContext, dir, task.subFolder)
                 dir.deleteRecursively()
                 val main = files.firstOrNull()
@@ -181,13 +203,13 @@ object DownloadManager {
                     History.add(HistoryItem(task.id, task.title, it.name, it.uri.toString(), it.size, task.quality,
                         it.folder, task.url, System.currentTimeMillis()))
                 }
-                set(task.id) { it.copy(state = TaskState.DONE, message = "Completed", resultUri = main?.uri?.toString()) }
+                set(task.id) { it.copy(state = TaskState.DONE, message = s(R.string.st_done), resultUri = main?.uri?.toString()) }
             } catch (e: Throwable) {
                 when (stopReason.remove(task.id)) {
                     TaskState.PAUSED -> set(task.id) { it.copy(state = TaskState.PAUSED, message = "") }
                     TaskState.CANCELLED -> {
                         dir.deleteRecursively()
-                        set(task.id) { it.copy(state = TaskState.CANCELLED, message = "Cancelled") }
+                        set(task.id) { it.copy(state = TaskState.CANCELLED, message = s(R.string.st_cancelled)) }
                     }
                     else -> {
                         Log.w(MownloadApp.TAG, "download failed", e)

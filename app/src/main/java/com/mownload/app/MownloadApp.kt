@@ -21,12 +21,18 @@ class MownloadApp : Application() {
         super.onCreate()
         // Fast start: only small file reads here; the heavy engine unpacking runs in the background
         Settings.init(this)
+        Engine.appContext = this
         History.init(this)
         DownloadManager.init(this)
         appScope.launch(Dispatchers.IO) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_LOW))
+                NotificationChannel(CHANNEL_ID, getString(R.string.notif_channel), NotificationManager.IMPORTANCE_LOW))
             startEngine()
+        }
+        // new app version? checked quietly once a day (shows a banner only if there is one)
+        if (Settings.shouldCheckAppUpdate()) appScope.launch {
+            Updater.check(this@MownloadApp, quiet = true)
+            Settings.markAppUpdateChecked()
         }
     }
 
@@ -41,7 +47,7 @@ class MownloadApp : Application() {
             DownloadManager.pump()
         } catch (e: Exception) {
             Log.e(TAG, "engine init failed", e)
-            _engineStatus.value = "Engine failed to start: ${e.message}"
+            _engineStatus.value = getString(R.string.engine_failed, e.message ?: "")
             return
         }
         // YouTube changes often: keep yt-dlp fresh, but check at most once a day
@@ -61,7 +67,7 @@ class MownloadApp : Application() {
         const val CHANNEL_ID = "downloads"
         val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val engineReady = CompletableDeferred<Unit>()
-        private val _engineStatus = MutableStateFlow("Preparing download engine…")
+        private val _engineStatus = MutableStateFlow("…")   // "" when ready
         val engineStatus: StateFlow<String> = _engineStatus
     }
 }

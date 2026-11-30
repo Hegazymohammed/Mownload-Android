@@ -24,10 +24,13 @@ data class MediaInfo(
     val site: String,
     val subLangs: List<String> = emptyList(),   // languages with real (uploaded) subtitles
     val autoSubs: Boolean = false,              // auto-generated captions exist
+    val sizes: Map<String, Long> = emptyMap(),  // quality choice -> estimated download size in bytes
 )
 
 /** Thin wrapper around yt-dlp (same logic as the desktop app's engine.py). */
 object Engine {
+    lateinit var appContext: android.content.Context
+    private fun str(id: Int) = appContext.getString(id)
 
     /** Reads a link: a single video (with its qualities) or a playlist (fast "flat" listing). */
     suspend fun fetchInfo(url: String): MediaInfo = withContext(Dispatchers.IO) {
@@ -63,7 +66,7 @@ object Engine {
                     e.optDouble("duration").takeIf { !it.isNaN() }, i + 1)
             }
             if (entries.size == 1 && entries[0].url != url) return@withContext fetchInfo(entries[0].url)
-            if (entries.isEmpty()) throw RuntimeException("No downloadable videos found on this page.")
+            if (entries.isEmpty()) throw RuntimeException(str(R.string.err_no_videos))
             val thumb = bestThumb(j) ?: arr?.let { a ->
                 (0 until a.length()).asSequence().mapNotNull { a.optJSONObject(it)?.let(::bestThumb) }.firstOrNull()
             }
@@ -81,9 +84,45 @@ object Engine {
         }
         val subs = j.optJSONObject("subtitles")?.keys()?.asSequence()?.filter { it != "live_chat" }?.toList().orEmpty()
         val auto = (j.optJSONObject("automatic_captions")?.length() ?: 0) > 0
-        MediaInfo("video", j.optString("title", url), j.optString("uploader", j.optString("channel", "")),
-            bestThumb(j), j.optDouble("duration").takeIf { !it.isNaN() }, heights.sortedDescending(),
+        val duration = j.optDouble("duration").takeIf { !it.isNaN() }
+        val base = MediaInfo("video", j.optString("title", url), j.optString("uploader", j.optString("channel", "")),
+            bestThumb(j), duration, heights.sortedDescending(),
             emptyList(), j.optString("webpage_url", url), site, subs.sorted(), auto)
+        base.copy(sizes = estimateSizes(j, base, duration))
+    }
+
+    /**
+     * Estimated download size for each quality choice, using the same preferences as the download itself:
+     * best video up to that height (H.264 preferred) + best audio (M4A preferred). MP3 = 192 kbps x duration.
+     */
+    private fun estimateSizes(j: JSONObject, info: MediaInfo, duration: Double?): Map<String, Long> {
+        data class F(val h: Int, val v: Boolean, val a: Boolean, val vcodec: String, val ext: String, val size: Long?, val tbr: Double)
+        val arr = j.optJSONArray("formats") ?: return emptyMap()
+        val fs = (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val vc = o.optString("vcodec", "none"); val ac = o.optString("acodec", "none")
+            val tbr = o.optDouble("tbr").takeIf { !it.isNaN() } ?: 0.0
+            val size = o.optLong("filesize", 0).takeIf { it > 0 } ?: o.optLong("filesize_approx", 0).takeIf { it > 0 }
+                ?: if (tbr > 0 && duration != null) (tbr * 1000 / 8 * duration).toLong() else null
+            F(o.optInt("height", 0), vc != "none" && vc.isNotEmpty(), ac != "none" && ac.isNotEmpty(), vc, o.optString("ext"), size, tbr)
+        }.filter { it.size != null && it.size > 0 }
+        val audio = fs.filter { it.a && !it.v }.sortedWith(compareBy<F>({ it.ext != "m4a" }, { -it.tbr })).firstOrNull()
+        fun videoFor(maxH: Int?): Long? {
+            val vids = fs.filter { it.v && it.h > 0 && (maxH == null || it.h <= maxH) }
+            val top = vids.maxOfOrNull { it.h } ?: return null
+            val v = vids.filter { it.h == top }.sortedWith(compareBy<F>({ !it.vcodec.startsWith("avc") }, { -it.tbr })).first()
+            return v.size!! + (if (v.a) 0 else audio?.size ?: 0)
+        }
+        val out = mutableMapOf<String, Long>()
+        for (q in qualityChoices(info)) {
+            val h = Regex("^(\\d+)p").find(q)?.groupValues?.get(1)?.toInt()
+            when {
+                q.startsWith("Audio") -> duration?.let { out[q] = (192_000 / 8 * it).toLong() }
+                q == "Best" -> videoFor(null)?.let { out[q] = it }
+                h != null -> videoFor(h)?.let { out[q] = it }
+            }
+        }
+        return out
     }
 
     private fun bestThumb(j: JSONObject): String? {
@@ -172,13 +211,12 @@ object Engine {
             ?: raw.lines().firstOrNull { it.isNotBlank() } ?: raw
         val low = text.lowercase(Locale.ROOT)
         return when {
-            "unsupported url" in low -> "No video found on this page (or this website isn't supported)."
+            "unsupported url" in low -> str(R.string.err_unsupported)
             listOf("timed out", "unable to resolve", "network is unreachable", "failed to resolve", "connection")
-                .any { it in low } -> "Network problem - check your internet connection and try again."
-            "not found" in low || "404" in low -> "This video wasn't found - it may be deleted or the link is wrong."
-            "drm" in low -> "This video is DRM-protected and can't be downloaded."
-            Regex("\\b(login|logged-in|sign in|private|age[- ]restricted)\\b").containsMatchIn(low) ->
-                "This video needs you to be signed in (private or age-restricted)."
+                .any { it in low } -> str(R.string.err_network)
+            "not found" in low || "404" in low -> str(R.string.err_not_found)
+            "drm" in low -> str(R.string.err_drm)
+            Regex("\\b(login|logged-in|sign in|private|age[- ]restricted)\\b").containsMatchIn(low) -> str(R.string.err_login)
             else -> text.take(200)
         }
     }

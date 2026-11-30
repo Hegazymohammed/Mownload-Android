@@ -20,8 +20,10 @@ android {
         applicationId = "com.mownload.app"
         minSdk = 29          // Android 10+
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
+        // The app is in English and Arabic only: drop the other languages that libraries bring in
+        resourceConfigurations += listOf("en", "ar")
     }
 
     // One APK per CPU type keeps the download small (the engine ships native Python + ffmpeg)

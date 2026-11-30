@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,7 +43,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -62,6 +62,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
@@ -79,7 +80,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -91,11 +95,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -109,15 +116,22 @@ import com.mownload.app.History
 import com.mownload.app.HistoryItem
 import com.mownload.app.MediaInfo
 import com.mownload.app.MownloadApp
+import com.mownload.app.R
 import com.mownload.app.Settings
 import com.mownload.app.Task
 import com.mownload.app.TaskState
+import com.mownload.app.UpdateState
+import com.mownload.app.Updater
 import com.mownload.app.fmtTime
 import kotlinx.coroutines.launch
 
-val Red = Color(0xFFE5383B)
+// Brand: coral -> orange (same as the app icon)
+val Coral = Color(0xFFFF5F6D)
+val Amber = Color(0xFFFFA640)
+val Red = Coral
 val Green = Color(0xFF2A9D8F)
 val Gold = Color(0xFFD4A017)
+val BrandGradient = Brush.linearGradient(listOf(Coral, Amber))
 
 private val muted @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -130,22 +144,34 @@ fun MownloadTheme(content: @Composable () -> Unit) {
         else -> isSystemInDarkTheme()
     }
     val scheme = if (dark) darkColorScheme(
-        primary = Red, onPrimary = Color.White, secondary = Green,
+        primary = Coral, onPrimary = Color.White, secondary = Green,
         background = Color(0xFF121212), surface = Color(0xFF1E1E1E), surfaceVariant = Color(0xFF2A2A2A),
         surfaceContainer = Color(0xFF1A1A1A),
     ) else lightColorScheme(
-        primary = Red, onPrimary = Color.White, secondary = Green,
+        primary = Coral, onPrimary = Color.White, secondary = Green,
         background = Color(0xFFF6F6F6), surface = Color.White, surfaceVariant = Color(0xFFECECEC),
         surfaceContainer = Color(0xFFFFFFFF),
     )
     MaterialTheme(colorScheme = scheme, content = content)
 }
 
-// ====================================================================== app shell with 3 tabs
+/** Shown quality names: "Best" and "Audio only (MP3)" are translated, heights stay as they are. */
+@Composable
+fun qualityLabel(q: String) = when {
+    q == "Best" -> stringResource(R.string.quality_best)
+    q.startsWith("Audio") -> stringResource(R.string.quality_audio)
+    else -> q
+}
+
+// ====================================================================== app shell
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(vm: MainViewModel) {
+    if (!Settings.onboardingDone) {
+        OnboardingScreen { Settings.finishOnboarding() }
+        return
+    }
     var tab by vm::tab   // 0 Browse, 1 Download, 2 History, 3 Settings
     val ctx = LocalContext.current
     val browser = remember { BrowserState() }
@@ -154,39 +180,116 @@ fun MainScreen(vm: MainViewModel) {
     val tasks by DownloadManager.tasks.collectAsState()
     val active = tasks.count { it.isActive || it.state == TaskState.QUEUED }
 
+    // ---- "Link copied" detection when the app comes to the front
+    val clipboard = LocalClipboardManager.current
+    val focused = LocalWindowInfo.current.isWindowFocused
+    var clipLink by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(focused) {
+        if (!focused) return@LaunchedEffect
+        val text = try { clipboard.getText()?.text } catch (_: Exception) { null } ?: return@LaunchedEffect
+        val link = Regex("https?://\\S+").find(text)?.value ?: return@LaunchedEffect
+        if (link != Settings.lastClipboardLink && link != vm.url) clipLink = link
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("▶ Mownload", color = Red, fontWeight = FontWeight.Bold, fontSize = 22.sp) },
+                title = {
+                    Text("Mownload", fontWeight = FontWeight.ExtraBold, fontSize = 22.sp,
+                        style = MaterialTheme.typography.titleLarge.copy(brush = BrandGradient))
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             )
         },
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(selected = tab == 0, onClick = { tab = 0 },
-                    icon = { Icon(Icons.Default.PlayArrow, null) }, label = { Text("Browse") })
+                    icon = { Icon(Icons.Default.PlayArrow, null) }, label = { Text(stringResource(R.string.tab_browse)) })
                 NavigationBarItem(selected = tab == 1, onClick = { tab = 1 },
                     icon = { Icon(Icons.Default.Home, null) },
-                    label = { Text(if (active > 0) "Download ($active)" else "Download") })
+                    label = {
+                        Text(if (active > 0) stringResource(R.string.tab_download_count, active)
+                        else stringResource(R.string.tab_download))
+                    })
                 NavigationBarItem(selected = tab == 2, onClick = { tab = 2 },
-                    icon = { Icon(Icons.Default.List, null) }, label = { Text("History") })
+                    icon = { Icon(Icons.Default.List, null) }, label = { Text(stringResource(R.string.tab_history)) })
                 NavigationBarItem(selected = tab == 3, onClick = { tab = 3 },
-                    icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Settings") })
+                    icon = { Icon(Icons.Default.Settings, null) }, label = { Text(stringResource(R.string.tab_settings)) })
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { pad ->
-        Box(Modifier.fillMaxSize().padding(pad).imePadding()) {
-            when (tab) {
-                0 -> BrowseTab(browser, active = true) { link ->
-                    vm.url = link; vm.search(); tab = 1   // open it in the Download tab, ready to pick a quality
-                }
-                1 -> HomeTab(vm, tasks, snackbar)
-                2 -> HistoryTab()
-                else -> SettingsTab()
+        Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
+            UpdateBanner()
+            clipLink?.let { link ->
+                ClipboardBanner(link,
+                    onDownload = {
+                        Settings.lastClipboardLink = link; clipLink = null
+                        vm.url = link; vm.search(); tab = 1
+                    },
+                    onDismiss = { Settings.lastClipboardLink = link; clipLink = null })
             }
-            if (tab != 0) DisposableEffect(Unit) { browser.webView?.onPause(); onDispose { } }
+            Box(Modifier.weight(1f)) {
+                when (tab) {
+                    0 -> BrowseTab(browser, active = true) { link ->
+                        vm.url = link; vm.search(); tab = 1   // open it in the Download tab, ready to pick a quality
+                    }
+                    1 -> HomeTab(vm, tasks, snackbar)
+                    2 -> HistoryTab()
+                    else -> SettingsTab()
+                }
+                if (tab != 0) DisposableEffect(Unit) { browser.webView?.onPause(); onDispose { } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateBanner() {
+    val state by Updater.state.collectAsState()
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val info = when (val s = state) {
+        is UpdateState.Available -> s.info.takeIf { it.version != Updater.dismissedVersion }
+        is UpdateState.Downloading -> s.info
+        is UpdateState.Failed -> s.info
+        else -> null
+    } ?: return
+    Card(Modifier.fillMaxWidth().padding(10.dp), colors = CardDefaults.cardColors(containerColor = Coral.copy(alpha = 0.15f))) {
+        Column(Modifier.padding(12.dp)) {
+            Text("🎉 " + stringResource(R.string.update_available, info.version), fontWeight = FontWeight.Bold)
+            when (val s = state) {
+                is UpdateState.Downloading -> {
+                    Text(stringResource(R.string.update_downloading, s.percent), color = muted, fontSize = 12.sp)
+                    LinearProgressIndicator(progress = { s.percent / 100f }, color = Coral, modifier = Modifier.fillMaxWidth())
+                }
+                else -> {
+                    if (s is UpdateState.Failed) Text(s.message, color = muted, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = { Updater.dismiss() }) { Text(stringResource(R.string.later)) }
+                        Button(onClick = { scope.launch { Updater.downloadAndInstall(ctx, info) } },
+                            colors = ButtonDefaults.buttonColors(containerColor = Coral)) { Text(stringResource(R.string.update_now)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClipboardBanner(link: String, onDownload: () -> Unit, onDismiss: () -> Unit) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("📋 " + stringResource(R.string.clip_found), fontSize = 12.sp, color = muted)
+                Text(link, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
+            }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.dismiss)) }
+            Button(onClick = onDownload, colors = ButtonDefaults.buttonColors(containerColor = Coral)) {
+                Text(stringResource(R.string.clip_download))
+            }
         }
     }
 }
@@ -196,6 +299,7 @@ fun MainScreen(vm: MainViewModel) {
 @Composable
 private fun HomeTab(vm: MainViewModel, tasks: List<Task>, snackbar: SnackbarHostState) {
     val engineStatus by MownloadApp.engineStatus.collectAsState()
+    val unmetered by DownloadManager.unmetered.collectAsState()
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     val focus = LocalFocusManager.current
@@ -219,10 +323,10 @@ private fun HomeTab(vm: MainViewModel, tasks: List<Task>, snackbar: SnackbarHost
             OutlinedTextField(
                 value = vm.url, onValueChange = { vm.url = it },
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
-                placeholder = { Text("Paste a video or playlist link…") },
+                placeholder = { Text(stringResource(R.string.paste_hint)) },
                 trailingIcon = {
                     if (vm.url.isNotEmpty()) IconButton(onClick = { vm.url = "" }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear")
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.clear))
                     }
                 },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -232,18 +336,22 @@ private fun HomeTab(vm: MainViewModel, tasks: List<Task>, snackbar: SnackbarHost
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
                     clipboard.getText()?.text?.trim()?.let { vm.url = it; focus.clearFocus(); vm.search() }
-                }, modifier = Modifier.weight(1f)) { Text("Paste") }
+                }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.paste)) }
                 Button(onClick = { focus.clearFocus(); vm.search() }, enabled = !vm.loading,
                     modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Default.Search, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Search")
+                    Icon(Icons.Default.Search, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.search))
                 }
             }
         }
-        if (engineStatus.isNotEmpty()) item { Text(engineStatus, color = muted, fontSize = 13.sp) }
+        if (engineStatus.isNotEmpty()) item {
+            Text(if (engineStatus == "…") stringResource(R.string.preparing_engine) else engineStatus,
+                color = muted, fontSize = 13.sp)
+        }
         if (vm.loading) item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(10.dp)); Text("Reading link…", color = muted)
+                Spacer(Modifier.width(10.dp)); Text(stringResource(R.string.reading_link), color = muted)
             }
         }
         vm.error?.let { e -> item { Text("⚠ $e", color = Color(0xFFE07A5F)) } }
@@ -253,17 +361,17 @@ private fun HomeTab(vm: MainViewModel, tasks: List<Task>, snackbar: SnackbarHost
             if (info.kind == "playlist") {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${vm.selected.size} of ${info.entries.size} selected", color = muted,
+                        Text(stringResource(R.string.selected_of, vm.selected.size, info.entries.size), color = muted,
                             modifier = Modifier.weight(1f))
-                        TextButton(onClick = { vm.selectAll(true) }) { Text("All") }
-                        TextButton(onClick = { vm.selectAll(false) }) { Text("None") }
+                        TextButton(onClick = { vm.selectAll(true) }) { Text(stringResource(R.string.all)) }
+                        TextButton(onClick = { vm.selectAll(false) }) { Text(stringResource(R.string.none)) }
                     }
                 }
                 items(info.entries, key = { "e" + it.index }) { e ->
                     Row(Modifier.fillMaxWidth().clickable { vm.toggle(e.index) },
                         verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = e.index in vm.selected, onCheckedChange = { vm.toggle(e.index) },
-                            colors = CheckboxDefaults.colors(checkedColor = Red))
+                            colors = CheckboxDefaults.colors(checkedColor = Coral))
                         Text("${e.index}. ${e.title}", Modifier.weight(1f), maxLines = 2,
                             overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
                         e.duration?.let { Text(fmtTime(it), color = muted, fontSize = 12.sp) }
@@ -272,16 +380,17 @@ private fun HomeTab(vm: MainViewModel, tasks: List<Task>, snackbar: SnackbarHost
             }
         }
 
-        item { DownloadsHeader(tasks) }
-        if (tasks.isEmpty()) item {
-            Text("No downloads yet. Tip: in YouTube tap Share → Mownload.", color = muted, fontSize = 13.sp)
-        }
-        items(tasks, key = { it.id }) { t -> TaskCard(t) }
+        item { DownloadsHeader(tasks, Settings.wifiOnly && !unmetered) }
+        if (tasks.isEmpty()) item { Text(stringResource(R.string.no_downloads), color = muted, fontSize = 13.sp) }
+        items(tasks, key = { it.id }) { t -> TaskCard(t, Settings.wifiOnly && !unmetered) }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun InfoCard(vm: MainViewModel, info: MediaInfo, onDownload: () -> Unit) {
+    val ctx = LocalContext.current
+    var sheet by remember { mutableStateOf(false) }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(12.dp)) {
             Row {
@@ -293,9 +402,10 @@ private fun InfoCard(vm: MainViewModel, info: MediaInfo, onDownload: () -> Unit)
                 }
                 Column(Modifier.weight(1f)) {
                     Text(info.title, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    val playlistMeta = stringResource(R.string.playlist_meta, info.entries.size)
                     val meta = buildString {
                         append("🌐 ${info.site}")
-                        if (info.kind == "playlist") append(" • Playlist • ${info.entries.size} videos")
+                        if (info.kind == "playlist") append(" • $playlistMeta")
                         if (info.uploader.isNotEmpty()) append(" • ${info.uploader}")
                         if (info.kind == "video") append(" • ${fmtTime(info.duration)}")
                     }
@@ -303,25 +413,34 @@ private fun InfoCard(vm: MainViewModel, info: MediaInfo, onDownload: () -> Unit)
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Picker("Quality", Engine.qualityChoices(info), vm.quality) { vm.quality = it }
+
+            // ---- quality: opens a sheet that shows the file size of every option
+            val size = info.sizes[vm.quality]
+            OutlinedButton(onClick = { sheet = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.quality) + ": " + qualityLabel(vm.quality), Modifier.weight(1f))
+                if (size != null) Text(stringResource(R.string.size_approx, Formatter.formatShortFileSize(ctx, size)),
+                    color = muted, fontSize = 13.sp)
+                Icon(Icons.Default.KeyboardArrowDown, null)
+            }
 
             // ---- subtitles (not for MP3)
             if (!vm.quality.startsWith("Audio")) {
                 Spacer(Modifier.height(6.dp))
-                val labels = mapOf("off" to "Off", "file" to "Separate .srt file", "embed" to "Embed in the video")
-                Picker("Subtitles", labels.values.toList(), labels[vm.subMode] ?: "Off") { picked ->
+                val labels = linkedMapOf("off" to stringResource(R.string.sub_off),
+                    "file" to stringResource(R.string.sub_file), "embed" to stringResource(R.string.sub_embed))
+                Picker(stringResource(R.string.subtitles), labels.values.toList(), labels[vm.subMode] ?: labels["off"]!!) { picked ->
                     vm.subMode = labels.entries.first { it.value == picked }.key
                 }
                 if (vm.subMode != "off") {
                     OutlinedTextField(value = vm.subLangs, onValueChange = { vm.subLangs = it }, singleLine = true,
-                        label = { Text("Languages (e.g. en,ar,fr)") }, modifier = Modifier.fillMaxWidth())
+                        label = { Text(stringResource(R.string.sub_langs_label)) }, modifier = Modifier.fillMaxWidth())
                     val avail = when {
-                        info.kind == "playlist" -> "Each video's subtitles are checked when it downloads."
-                        info.subLangs.isNotEmpty() ->
-                            "Available: " + info.subLangs.take(12).joinToString(", ") +
-                                (if (info.subLangs.size > 12) "…" else "") + (if (info.autoSubs) " + auto-generated" else "")
-                        info.autoSubs -> "Only auto-generated subtitles are available."
-                        else -> "This video has no subtitles."
+                        info.kind == "playlist" -> stringResource(R.string.sub_playlist_note)
+                        info.subLangs.isNotEmpty() -> stringResource(R.string.sub_available,
+                            info.subLangs.take(12).joinToString(", ") + (if (info.subLangs.size > 12) "…" else "")) +
+                            (if (info.autoSubs) " " + stringResource(R.string.sub_auto_suffix) else "")
+                        info.autoSubs -> stringResource(R.string.sub_only_auto)
+                        else -> stringResource(R.string.sub_none)
                     }
                     Text(avail, color = muted, fontSize = 12.sp)
                 }
@@ -330,19 +449,43 @@ private fun InfoCard(vm: MainViewModel, info: MediaInfo, onDownload: () -> Unit)
             if (info.kind == "playlist") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = vm.makeFolder, onCheckedChange = { vm.makeFolder = it },
-                        colors = CheckboxDefaults.colors(checkedColor = Red))
-                    Text("Save in a folder named:", fontSize = 14.sp)
+                        colors = CheckboxDefaults.colors(checkedColor = Coral))
+                    Text(stringResource(R.string.save_folder_named), fontSize = 14.sp)
                 }
                 if (vm.makeFolder) OutlinedTextField(value = vm.folderName, onValueChange = { vm.folderName = it },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
             }
             val dest = Settings.saveFolderLabel + if (info.kind == "playlist" && vm.makeFolder)
                 "/" + MainViewModel.safeName(vm.folderName.ifBlank { info.title }) else ""
-            Text("📁 Saves to: $dest  (change in Settings)", color = muted, fontSize = 12.sp,
+            Text(stringResource(R.string.saves_to, dest), color = muted, fontSize = 12.sp,
                 modifier = Modifier.padding(vertical = 6.dp))
-            Button(onClick = onDownload, modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Red)) {
-                Text(if (info.kind == "video") "⬇  Download" else "⬇  Download selected (${vm.selected.size})")
+            Button(onClick = onDownload, modifier = Modifier.fillMaxWidth().height(48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Coral)) {
+                Text(if (info.kind == "video") stringResource(R.string.btn_download)
+                else stringResource(R.string.btn_download_selected, vm.selected.size), fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+
+    if (sheet) {
+        val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(onDismissRequest = { sheet = false }, sheetState = state) {
+            Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding()) {
+                Text(stringResource(R.string.choose_quality), fontWeight = FontWeight.Bold, fontSize = 18.sp,
+                    modifier = Modifier.padding(bottom = 8.dp))
+                Engine.qualityChoices(info).forEach { q ->
+                    Row(Modifier.fillMaxWidth().selectable(vm.quality == q) { vm.quality = q; sheet = false }
+                        .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = vm.quality == q, onClick = { vm.quality = q; sheet = false },
+                            colors = RadioButtonDefaults.colors(selectedColor = Coral))
+                        Text(qualityLabel(q), Modifier.weight(1f), fontSize = 16.sp)
+                        val s = info.sizes[q]
+                        Text(if (s != null) Formatter.formatShortFileSize(ctx, s)
+                            else if (info.kind == "video") stringResource(R.string.size_unknown) else "",
+                            color = muted, fontSize = 14.sp)
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
             }
         }
     }
@@ -363,80 +506,87 @@ private fun Picker(label: String, choices: List<String>, value: String, onPick: 
 }
 
 @Composable
-private fun DownloadsHeader(tasks: List<Task>) {
+private fun DownloadsHeader(tasks: List<Task>, waitingWifi: Boolean) {
     var menu by remember { mutableStateOf(false) }
     val running = tasks.count { it.isActive }
     val waiting = tasks.count { it.state == TaskState.QUEUED }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
         Column(Modifier.weight(1f)) {
-            Text("Downloads", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            if (running + waiting > 0) Text("$running downloading • $waiting waiting" +
-                if (Settings.fastMode) " • ⚡ fast mode" else "", color = muted, fontSize = 12.sp)
+            Text(stringResource(R.string.downloads), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            if (running + waiting > 0) Text(stringResource(R.string.status_counts, running, waiting) +
+                (if (Settings.fastMode) " • " + stringResource(R.string.fast_mode_tag) else "") +
+                (if (waitingWifi) " • " + stringResource(R.string.waiting_wifi) else ""), color = muted, fontSize = 12.sp)
         }
         Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
+            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, null) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("⏸  Pause all") }, onClick = { DownloadManager.pauseAll(); menu = false })
-                DropdownMenuItem(text = { Text("▶  Resume all") }, onClick = { DownloadManager.resumeAll(); menu = false })
-                DropdownMenuItem(text = { Text("🧹  Clear finished") }, onClick = { DownloadManager.clearFinished(); menu = false })
+                DropdownMenuItem(text = { Text(stringResource(R.string.pause_all)) },
+                    onClick = { DownloadManager.pauseAll(); menu = false })
+                DropdownMenuItem(text = { Text(stringResource(R.string.resume_all)) },
+                    onClick = { DownloadManager.resumeAll(); menu = false })
+                DropdownMenuItem(text = { Text(stringResource(R.string.clear_finished)) },
+                    onClick = { DownloadManager.clearFinished(); menu = false })
             }
         }
     }
 }
 
 @Composable
-private fun TaskCard(t: Task) {
+private fun TaskCard(t: Task, waitingWifi: Boolean) {
     val ctx = LocalContext.current
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(12.dp)) {
             Row {
                 Text(t.prefix + t.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f), fontSize = 14.sp)
-                Text(t.quality.substringBefore(" (") + if (t.subMode != "off") " • CC" else "", color = muted, fontSize = 12.sp)
+                Text(qualityLabel(t.quality).substringBefore(" (") + if (t.subMode != "off") " • CC" else "",
+                    color = muted, fontSize = 12.sp)
             }
             Spacer(Modifier.height(8.dp))
             val color = when (t.state) {
                 TaskState.DONE -> Green; TaskState.PAUSED -> Gold
                 TaskState.FAILED, TaskState.CANCELLED -> Color.Gray
-                else -> Red
+                else -> Coral
             }
             LinearProgressIndicator(progress = { (t.progress / 100f).coerceIn(0f, 1f) }, color = color,
                 modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)))
             Spacer(Modifier.height(6.dp))
+            val running = buildString {
+                append("%.1f%%".format(t.progress))
+                if (t.size.isNotEmpty()) append(" " + stringResource(R.string.progress_of, t.size))
+                if (t.speed.isNotEmpty()) append(" • ${t.speed}")
+                if (t.eta >= 0) append(" • " + stringResource(R.string.eta, fmtTime(t.eta.toDouble())))
+            }
             val status = when (t.state) {
-                TaskState.QUEUED -> "Waiting in queue…"
-                TaskState.RUNNING -> t.message.ifEmpty {
-                    "%.1f%%".format(t.progress) + (if (t.size.isNotEmpty()) " of ${t.size}" else "") +
-                        (if (t.speed.isNotEmpty()) " • ${t.speed}" else "") +
-                        (if (t.eta >= 0) " • ETA ${fmtTime(t.eta.toDouble())}" else "")
-                }
-                TaskState.PROCESSING -> t.message.ifEmpty { "Processing…" }
-                TaskState.PAUSED -> "⏸ Paused at %.0f%%".format(t.progress)
-                TaskState.DONE -> "✔ Completed"
+                TaskState.QUEUED -> if (waitingWifi) stringResource(R.string.waiting_wifi) else stringResource(R.string.st_queued)
+                TaskState.RUNNING -> t.message.ifEmpty { running }
+                TaskState.PROCESSING -> t.message.ifEmpty { stringResource(R.string.st_processing) }
+                TaskState.PAUSED -> stringResource(R.string.st_paused, t.progress.toInt())
+                TaskState.DONE -> stringResource(R.string.st_done)
                 TaskState.FAILED -> "⚠ " + t.message
-                TaskState.CANCELLED -> "Cancelled"
+                TaskState.CANCELLED -> stringResource(R.string.st_cancelled)
             }
             Text(status, color = if (t.state == TaskState.DONE) Green else muted, fontSize = 12.sp, maxLines = 3)
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                 when (t.state) {
                     TaskState.QUEUED, TaskState.RUNNING -> {
-                        TextButton(onClick = { DownloadManager.pause(t.id) }) { Text("Pause") }
-                        TextButton(onClick = { DownloadManager.cancel(t.id) }) { Text("Cancel") }
+                        TextButton(onClick = { DownloadManager.pause(t.id) }) { Text(stringResource(R.string.pause)) }
+                        TextButton(onClick = { DownloadManager.cancel(t.id) }) { Text(stringResource(R.string.cancel)) }
                     }
                     TaskState.PAUSED -> {
-                        TextButton(onClick = { DownloadManager.resume(t.id) }) { Text("Resume") }
-                        TextButton(onClick = { DownloadManager.cancel(t.id) }) { Text("Cancel") }
+                        TextButton(onClick = { DownloadManager.resume(t.id) }) { Text(stringResource(R.string.resume)) }
+                        TextButton(onClick = { DownloadManager.cancel(t.id) }) { Text(stringResource(R.string.cancel)) }
                     }
                     TaskState.FAILED -> {
-                        TextButton(onClick = { DownloadManager.resume(t.id) }) { Text("Retry") }
-                        TextButton(onClick = { DownloadManager.remove(t.id) }) { Text("Remove") }
+                        TextButton(onClick = { DownloadManager.resume(t.id) }) { Text(stringResource(R.string.retry)) }
+                        TextButton(onClick = { DownloadManager.remove(t.id) }) { Text(stringResource(R.string.remove)) }
                     }
                     TaskState.DONE -> {
-                        TextButton(onClick = { DownloadManager.remove(t.id) }) { Text("Remove") }
+                        TextButton(onClick = { DownloadManager.remove(t.id) }) { Text(stringResource(R.string.remove)) }
                         Button(onClick = { t.resultUri?.let { openFile(ctx, Uri.parse(it)) } },
-                            colors = ButtonDefaults.buttonColors(containerColor = Red)) { Text("Open") }
+                            colors = ButtonDefaults.buttonColors(containerColor = Coral)) { Text(stringResource(R.string.open)) }
                     }
-                    TaskState.CANCELLED -> TextButton(onClick = { DownloadManager.remove(t.id) }) { Text("Remove") }
+                    TaskState.CANCELLED -> TextButton(onClick = { DownloadManager.remove(t.id) }) { Text(stringResource(R.string.remove)) }
                     TaskState.PROCESSING -> {}
                 }
             }
@@ -460,17 +610,17 @@ private fun HistoryTab() {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
-                modifier = Modifier.fillMaxWidth(), placeholder = { Text("Search your downloads…") },
+                modifier = Modifier.fillMaxWidth(), placeholder = { Text(stringResource(R.string.history_search)) },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, null) } })
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${shown.size} of ${items.size} downloads • " +
-                    Formatter.formatShortFileSize(ctx, items.sumOf { it.sizeBytes }), color = muted, fontSize = 12.sp,
+                Text(stringResource(R.string.history_count, shown.size, items.size,
+                    Formatter.formatShortFileSize(ctx, items.sumOf { it.sizeBytes })), color = muted, fontSize = 12.sp,
                     modifier = Modifier.weight(1f))
-                if (items.isNotEmpty()) TextButton(onClick = { confirmClear = true }) { Text("Clear list") }
+                if (items.isNotEmpty()) TextButton(onClick = { confirmClear = true }) { Text(stringResource(R.string.clear_list)) }
             }
         }
-        if (items.isEmpty()) item { Text("Finished downloads will appear here.", color = muted) }
+        if (items.isEmpty()) item { Text(stringResource(R.string.history_empty), color = muted) }
         items(shown, key = { it.id }) { h ->
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(12.dp)) {
@@ -478,14 +628,14 @@ private fun HistoryTab() {
                     Text(
                         DateFormat.getMediumDateFormat(ctx).format(h.time) + " " +
                             DateFormat.getTimeFormat(ctx).format(h.time) + " • " +
-                            Formatter.formatShortFileSize(ctx, h.sizeBytes) + " • " + h.quality.substringBefore(" ("),
+                            Formatter.formatShortFileSize(ctx, h.sizeBytes) + " • " + qualityLabel(h.quality).substringBefore(" ("),
                         color = muted, fontSize = 12.sp)
                     Text("📁 ${h.folder}", color = muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                        TextButton(onClick = { confirmDelete = h }) { Text("Delete") }
-                        TextButton(onClick = { shareFile(ctx, Uri.parse(h.uri)) }) { Text("Share") }
+                        TextButton(onClick = { confirmDelete = h }) { Text(stringResource(R.string.delete)) }
+                        TextButton(onClick = { shareFile(ctx, Uri.parse(h.uri)) }) { Text(stringResource(R.string.share)) }
                         Button(onClick = { openFile(ctx, Uri.parse(h.uri)) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Red)) { Text("Open") }
+                            colors = ButtonDefaults.buttonColors(containerColor = Coral)) { Text(stringResource(R.string.open)) }
                     }
                 }
             }
@@ -493,30 +643,30 @@ private fun HistoryTab() {
     }
 
     confirmDelete?.let { h ->
+        val deleted = stringResource(R.string.deleted)
+        val removedOnly = stringResource(R.string.removed_only)
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
-            title = { Text("Delete this download?") },
-            text = { Text("\"${h.title}\"\n\nDelete file removes it from your phone for good. " +
-                "Remove from list keeps the file.") },
+            title = { Text(stringResource(R.string.delete_title)) },
+            text = { Text(stringResource(R.string.delete_text, h.title)) },
             confirmButton = {
                 TextButton(onClick = {
                     val ok = History.deleteFile(ctx, h)
-                    Toast.makeText(ctx, if (ok) "File deleted" else "Removed from list (file was already gone)",
-                        Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, if (ok) deleted else removedOnly, Toast.LENGTH_SHORT).show()
                     confirmDelete = null
-                }) { Text("Delete file", color = Red) }
+                }) { Text(stringResource(R.string.delete_file), color = Coral) }
             },
             dismissButton = {
-                TextButton(onClick = { History.remove(h.id); confirmDelete = null }) { Text("Remove from list") }
+                TextButton(onClick = { History.remove(h.id); confirmDelete = null }) { Text(stringResource(R.string.remove_from_list)) }
             },
         )
     }
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
-        title = { Text("Clear the history list?") },
-        text = { Text("Your downloaded files stay on the phone. Only this list is cleared.") },
-        confirmButton = { TextButton(onClick = { History.clear(); confirmClear = false }) { Text("Clear list") } },
-        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+        title = { Text(stringResource(R.string.clear_title)) },
+        text = { Text(stringResource(R.string.clear_text)) },
+        confirmButton = { TextButton(onClick = { History.clear(); confirmClear = false }) { Text(stringResource(R.string.clear_list)) } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -525,8 +675,11 @@ private fun HistoryTab() {
 @Composable
 private fun SettingsTab() {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var atOnce by remember { mutableIntStateOf(DownloadManager.atOnce) }
     var subLangs by remember { mutableStateOf(Settings.subLangs) }
+    var lang by remember { mutableStateOf(Settings.currentLanguage(ctx)) }
+    val updateState by Updater.state.collectAsState()
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -539,46 +692,58 @@ private fun SettingsTab() {
     }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        item { Section("Appearance") }
+        if (Build.VERSION.SDK_INT >= 33) {
+            item { Section(stringResource(R.string.set_language)) }
+            item {
+                listOf("" to stringResource(R.string.lang_system), "en" to stringResource(R.string.lang_en),
+                    "ar" to stringResource(R.string.lang_ar)).forEach { (key, label) ->
+                    Row(Modifier.fillMaxWidth().selectable(lang == key) { lang = key; Settings.setLanguage(ctx, key) },
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = lang == key, onClick = { lang = key; Settings.setLanguage(ctx, key) },
+                            colors = RadioButtonDefaults.colors(selectedColor = Coral))
+                        Text(label)
+                    }
+                }
+            }
+        }
+
+        item { Section(stringResource(R.string.set_appearance)) }
         item {
-            listOf("system" to "Follow phone setting", "light" to "Light", "dark" to "Dark").forEach { (key, label) ->
+            listOf("system" to stringResource(R.string.theme_system), "light" to stringResource(R.string.theme_light),
+                "dark" to stringResource(R.string.theme_dark)).forEach { (key, label) ->
                 Row(Modifier.fillMaxWidth().selectable(Settings.theme == key) { Settings.updateTheme(key) },
                     verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = Settings.theme == key, onClick = { Settings.updateTheme(key) },
-                        colors = RadioButtonDefaults.colors(selectedColor = Red))
+                        colors = RadioButtonDefaults.colors(selectedColor = Coral))
                     Text(label)
                 }
             }
         }
 
-        item { Section("Save folder") }
+        item { Section(stringResource(R.string.set_save_folder)) }
         item {
             Text("📁 ${Settings.saveFolderLabel}", fontWeight = FontWeight.SemiBold)
-            Text("Pick any folder, including an SD card. Playlists get their own folder inside it.",
-                color = muted, fontSize = 12.sp)
+            Text(stringResource(R.string.save_folder_hint), color = muted, fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                Button(onClick = { folderPicker.launch(null) }, colors = ButtonDefaults.buttonColors(containerColor = Red)) {
-                    Text("Choose folder")
+                Button(onClick = { folderPicker.launch(null) }, colors = ButtonDefaults.buttonColors(containerColor = Coral)) {
+                    Text(stringResource(R.string.choose_folder))
                 }
                 if (Settings.saveTreeUri != null) OutlinedButton(onClick = { Settings.setSaveFolder(null, null) }) {
-                    Text("Use Download/Mownload")
+                    Text(stringResource(R.string.use_default_folder))
                 }
             }
         }
 
-        item { Section("Speed") }
+        item { Section(stringResource(R.string.set_network)) }
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("⚡ Fast mode")
-                    Text("Downloads each file over 16 connections (aria2c). Turn off if a site has problems.",
-                        color = muted, fontSize = 12.sp)
-                }
-                Switch(checked = Settings.fastMode, onCheckedChange = { Settings.updateFastMode(it) },
-                    colors = SwitchDefaults.colors(checkedTrackColor = Red))
+            SwitchRow(stringResource(R.string.fast_mode), stringResource(R.string.fast_mode_hint), Settings.fastMode) {
+                Settings.updateFastMode(it)
+            }
+            SwitchRow("📶 " + stringResource(R.string.wifi_only), stringResource(R.string.wifi_only_hint), Settings.wifiOnly) {
+                Settings.updateWifiOnly(it); if (!it) DownloadManager.pump()
             }
             Spacer(Modifier.height(8.dp))
-            Text("Downloads at the same time")
+            Text(stringResource(R.string.at_once))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 (1..5).forEach { n ->
                     FilterChip(selected = atOnce == n, onClick = { DownloadManager.atOnce = n; atOnce = n },
@@ -587,41 +752,63 @@ private fun SettingsTab() {
             }
         }
 
-        item { Section("Subtitles (default)") }
+        item { Section(stringResource(R.string.set_subtitles)) }
         item {
-            listOf("off" to "Off", "file" to "Separate .srt file", "embed" to "Embed in the video").forEach { (key, label) ->
+            listOf("off" to stringResource(R.string.sub_off), "file" to stringResource(R.string.sub_file),
+                "embed" to stringResource(R.string.sub_embed)).forEach { (key, label) ->
                 Row(Modifier.fillMaxWidth().selectable(Settings.subMode == key) { Settings.setSubtitles(key, subLangs) },
                     verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = Settings.subMode == key, onClick = { Settings.setSubtitles(key, subLangs) },
-                        colors = RadioButtonDefaults.colors(selectedColor = Red))
+                        colors = RadioButtonDefaults.colors(selectedColor = Coral))
                     Text(label)
                 }
             }
             OutlinedTextField(value = subLangs, onValueChange = { subLangs = it; Settings.setSubtitles(Settings.subMode, it) },
-                singleLine = true, label = { Text("Languages (e.g. en,ar,fr)") }, modifier = Modifier.fillMaxWidth())
+                singleLine = true, label = { Text(stringResource(R.string.sub_langs_label)) }, modifier = Modifier.fillMaxWidth())
         }
 
-        item { Section("About") }
+        item { Section(stringResource(R.string.set_about)) }
         item {
-            val version = remember {
-                try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (_: Exception) { "?" }
+            Text(stringResource(R.string.about_line, Updater.currentVersion(ctx)), color = muted, fontSize = 12.sp)
+            Text(stringResource(R.string.legal_line), color = muted, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                OutlinedButton(onClick = { scope.launch { Updater.check(ctx) } },
+                    enabled = updateState !is UpdateState.Checking && updateState !is UpdateState.Downloading) {
+                    Text(stringResource(R.string.check_updates))
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(when (val s = updateState) {
+                    UpdateState.Checking -> stringResource(R.string.checking)
+                    UpdateState.UpToDate -> "✔ " + stringResource(R.string.up_to_date)
+                    is UpdateState.Failed -> if (s.info == null) stringResource(R.string.update_failed, s.message) else ""
+                    else -> ""
+                }, color = muted, fontSize = 12.sp)
             }
-            Text("Mownload $version • powered by yt-dlp", color = muted, fontSize = 12.sp)
-            Text("Only download videos you have the right to save.", color = muted, fontSize = 12.sp)
         }
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            Text(hint, color = muted, fontSize = 12.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onChange, colors = SwitchDefaults.colors(checkedTrackColor = Coral))
     }
 }
 
 @Composable
 private fun Section(title: String) {
     Spacer(Modifier.height(8.dp))
-    Text(title, color = Red, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+    Text(title, color = Coral, fontWeight = FontWeight.Bold, fontSize = 14.sp)
     HorizontalDivider(Modifier.padding(top = 4.dp, bottom = 4.dp))
 }
 
 /** "primary:Movies/Clips" -> "Movies/Clips", "1A2B-3C4D:Videos" -> "SD card/Videos" */
 private fun treeLabel(uri: Uri): String {
-    val id = try { DocumentsContract.getTreeDocumentId(uri) } catch (_: Exception) { return "Chosen folder" }
+    val id = try { DocumentsContract.getTreeDocumentId(uri) } catch (_: Exception) { return "…" }
     val vol = id.substringBefore(':')
     val path = id.substringAfter(':', "")
     val root = if (vol == "primary") "Phone" else "SD card"
@@ -636,9 +823,9 @@ private fun openFile(ctx: Context, uri: Uri) {
         ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, type)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (e: ActivityNotFoundException) {
-        Toast.makeText(ctx, "No app found to open this file", Toast.LENGTH_SHORT).show()
+        Toast.makeText(ctx, ctx.getString(R.string.no_app_open), Toast.LENGTH_SHORT).show()
     } catch (e: Exception) {
-        Toast.makeText(ctx, "The file was moved or deleted", Toast.LENGTH_SHORT).show()
+        Toast.makeText(ctx, ctx.getString(R.string.file_gone), Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -647,8 +834,9 @@ private fun shareFile(ctx: Context, uri: Uri) {
     try {
         ctx.startActivity(Intent.createChooser(
             Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), ctx.getString(R.string.share))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (e: Exception) {
-        Toast.makeText(ctx, "Can't share this file", Toast.LENGTH_SHORT).show()
+        Toast.makeText(ctx, ctx.getString(R.string.cant_share), Toast.LENGTH_SHORT).show()
     }
 }

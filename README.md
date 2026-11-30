@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="96" alt="Mownload icon">
+  <img src="docs/icon.png" width="110" alt="Mownload icon">
 </p>
 
 <h1 align="center">Mownload for Android</h1>
@@ -12,6 +12,12 @@
 </p>
 
 ## Features
+- **English and العربية** (full right-to-left layout). Follows the phone's language, or switch in Settings
+- **See the size before you download:** every quality shows its file size ("720p · 48 MB")
+- **📶 Wi-Fi only** option to save mobile data. Downloads start automatically when Wi-Fi connects
+- **Automatic updates:** Mownload tells you when a new version is out and installs it in one tap
+- **Copied a link?** Mownload offers to download it as soon as you open the app
+- **Start page** with shortcuts to YouTube, Instagram, TikTok, Facebook, X and more, and a short first-run guide
 - **Built-in YouTube browser** (Browse tab): watch and search YouTube inside the app, and a **⬇ Download** button appears on every video, Short and playlist
 - **Share → Mownload** from the YouTube app, Chrome, Instagram, TikTok… or paste a link
 - Quality: Best, 4K, 1440p, 1080p, 720p, 480p, 360p, or **MP3 audio**

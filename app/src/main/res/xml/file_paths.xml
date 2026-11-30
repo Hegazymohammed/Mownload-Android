@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lets the Android installer read a downloaded app update -->
+<paths>
+    <cache-path name="update" path="update/" />
+</paths>

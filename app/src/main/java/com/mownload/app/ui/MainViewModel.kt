@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import com.mownload.app.DownloadManager
 import com.mownload.app.Engine
 import com.mownload.app.MediaInfo
+import com.mownload.app.R
 import kotlinx.coroutines.launch
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -45,7 +46,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 folderName = safeName(i.title)
                 selected.clear(); selected.addAll(i.entries.map { it.index })
             } catch (e: Exception) {
-                error = e.message ?: "Something went wrong"
+                error = e.message ?: getApplication<Application>().getString(R.string.err_generic)
             } finally {
                 loading = false
             }
@@ -58,20 +59,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Returns a short message for a snackbar. */
     fun download(): String {
         val i = info ?: return ""
+        val res = getApplication<Application>()
         prefs.edit().putString("quality", quality).putBoolean("playlist_folder", makeFolder).apply()
         com.mownload.app.Settings.setSubtitles(subMode, subLangs)   // remember as the default
         val sm = if (quality.startsWith("Audio")) "off" else subMode
         return if (i.kind == "video") {
             DownloadManager.enqueue(listOf(Triple(i.url, i.title, "")), quality, "", sm, subLangs)
-            "Added to downloads"
+            res.getString(R.string.added_one)
         } else {
             val chosen = i.entries.filter { it.index in selected }
-            if (chosen.isEmpty()) return "Select at least one video"
+            if (chosen.isEmpty()) return res.getString(R.string.select_one)
             val width = maxOf(2, i.entries.size.toString().length)
             DownloadManager.enqueue(
                 chosen.map { Triple(it.url, it.title, it.index.toString().padStart(width, '0') + " - ") },
                 quality, if (makeFolder) safeName(folderName.ifBlank { i.title }) else "", sm, subLangs)
-            "${chosen.size} videos added - ${DownloadManager.atOnce} at a time"
+            res.getString(R.string.added_many, chosen.size, DownloadManager.atOnce)
         }
     }
 

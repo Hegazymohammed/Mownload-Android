@@ -95,7 +95,7 @@ object Engine {
      * Estimated download size for each quality choice, using the same preferences as the download itself:
      * best video up to that height (H.264 preferred) + best audio (M4A preferred). MP3 = 192 kbps x duration.
      */
-    private fun estimateSizes(j: JSONObject, info: MediaInfo, duration: Double?): Map<String, Long> {
+    internal fun estimateSizes(j: JSONObject, info: MediaInfo, duration: Double?): Map<String, Long> {
         data class F(val h: Int, val v: Boolean, val a: Boolean, val vcodec: String, val ext: String, val size: Long?, val tbr: Double)
         val arr = j.optJSONArray("formats") ?: return emptyMap()
         val fs = (0 until arr.length()).mapNotNull { i ->

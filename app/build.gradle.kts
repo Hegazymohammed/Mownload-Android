@@ -62,6 +62,9 @@ android {
 
     buildFeatures { compose = true }
 
+    // JVM unit tests (app/src/test): Android stubs return defaults instead of throwing
+    testOptions { unitTests.isReturnDefaultValues = true }
+
     // youtubedl-android runs Python/ffmpeg from native libs: they must be extracted on install
     packaging {
         jniLibs { useLegacyPackaging = true }
@@ -86,4 +89,8 @@ dependencies {
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
     implementation("io.github.junkfood02.youtubedl-android:aria2c:0.18.1")   // fast multi-connection downloads
     implementation("androidx.documentfile:documentfile:1.0.1")               // save to any folder / SD card
+
+    // Unit tests
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")   // real org.json (Android's is only a stub in JVM tests)
 }

@@ -85,33 +85,43 @@ private val SITES = listOf(
     Site("Reddit", "https://www.reddit.com/r/videos/", Color(0xFFFF4500)),
 )
 
+// Link helpers use plain java.net.URI (not android.net.Uri) so they run in fast JVM unit tests.
+private fun parseUri(url: String): java.net.URI? = try { java.net.URI(url.trim()) } catch (_: Exception) { null }
+
+private fun queryParam(u: java.net.URI, name: String): String? =
+    u.rawQuery?.split('&')?.map { it.split('=', limit = 2) }?.firstOrNull { it[0] == name }
+        ?.getOrNull(1)?.let { java.net.URLDecoder.decode(it, "UTF-8") }?.takeIf { it.isNotEmpty() }
+
 /** True for pages Mownload can download: a video, a Short, or a playlist (YouTube or other sites). */
 fun isDownloadable(url: String): Boolean {
     if (url.isBlank()) return false
-    val u = Uri.parse(url)
+    val u = parseUri(url) ?: return false
     val host = u.host.orEmpty()
-    if ("youtube.com" in host || "youtu.be" in host) {
-        return u.path.orEmpty().startsWith("/watch") || u.path.orEmpty().startsWith("/shorts/") ||
-            u.getQueryParameter("list") != null || "youtu.be" in host
+    val path = u.path.orEmpty()
+    if ("youtube.com" in host) {
+        return path.startsWith("/watch") || path.startsWith("/shorts/") || queryParam(u, "list") != null
     }
+    if ("youtu.be" in host) return path.length > 1
     // other sites: offer it on any real page (yt-dlp decides if there's a video)
-    return url.startsWith("http") && u.path.orEmpty().length > 1
+    return (u.scheme == "http" || u.scheme == "https") && path.length > 1
 }
 
 /** Turns "m.youtube.com/watch?v=ID&pp=..." into a clean "https://www.youtube.com/watch?v=ID" link. */
 fun cleanLink(url: String): String {
-    val u = Uri.parse(url)
+    val u = parseUri(url) ?: return url
     val host = u.host.orEmpty()
+    val path = u.path.orEmpty()
     if ("youtube.com" in host) {
-        val v = u.getQueryParameter("v")
-        val list = u.getQueryParameter("list")
+        val v = queryParam(u, "v")
+        val list = queryParam(u, "list")
         return when {
-            u.path.orEmpty().startsWith("/shorts/") -> "https://www.youtube.com" + u.path
+            path.startsWith("/shorts/") -> "https://www.youtube.com$path"
             v != null -> "https://www.youtube.com/watch?v=$v"
             list != null -> "https://www.youtube.com/playlist?list=$list"
             else -> url
         }
     }
+    if ("youtu.be" in host && path.length > 1) return "https://www.youtube.com/watch?v=" + path.removePrefix("/")
     return url
 }
 

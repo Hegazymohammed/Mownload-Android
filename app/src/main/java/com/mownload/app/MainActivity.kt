@@ -1,0 +1,37 @@
+package com.mownload.app
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import com.mownload.app.ui.MainScreen
+import com.mownload.app.ui.MainViewModel
+import com.mownload.app.ui.MownloadTheme
+
+class MainActivity : ComponentActivity() {
+    private val vm: MainViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()   // status/navigation bars follow the light or dark theme
+        super.onCreate(savedInstanceState)
+        handleShare(intent)
+        setContent { MownloadTheme { MainScreen(vm) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleShare(intent)
+    }
+
+    /** A link shared from YouTube / Chrome / Instagram... -> put it in the box and search right away. */
+    private fun handleShare(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+        val link = Regex("https?://\\S+").find(text)?.value ?: return
+        vm.url = link
+        vm.tab = 1   // shared links open straight in the Download tab
+        vm.search()
+    }
+}

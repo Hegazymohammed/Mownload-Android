@@ -1,0 +1,194 @@
+package com.mownload.app
+
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.util.Locale
+
+val QUALITY_CHOICES = listOf("Best", "2160p (4K)", "1440p", "1080p", "720p", "480p", "360p", "Audio only (MP3)")
+
+data class Entry(val url: String, val title: String, val duration: Double?, val index: Int)
+
+data class MediaInfo(
+    val kind: String,          // "video" or "playlist"
+    val title: String,
+    val uploader: String,
+    val thumbnail: String?,
+    val duration: Double?,
+    val heights: List<Int>,
+    val entries: List<Entry>,
+    val url: String,
+    val site: String,
+    val subLangs: List<String> = emptyList(),   // languages with real (uploaded) subtitles
+    val autoSubs: Boolean = false,              // auto-generated captions exist
+)
+
+/** Thin wrapper around yt-dlp (same logic as the desktop app's engine.py). */
+object Engine {
+
+    /** Reads a link: a single video (with its qualities) or a playlist (fast "flat" listing). */
+    suspend fun fetchInfo(url: String): MediaInfo = withContext(Dispatchers.IO) {
+        MownloadApp.engineReady.await()
+        val req = YoutubeDLRequest(url).apply {
+            addOption("--flat-playlist")
+            addOption("-J")
+            addOption("--no-warnings")
+        }
+        val out = try {
+            YoutubeDL.getInstance().execute(req).out
+        } catch (e: Exception) {
+            throw RuntimeException(friendlyError(e.message ?: e.toString()))
+        }
+        val j = JSONObject(out)
+        val site = siteName(j.optString("extractor_key", j.optString("ie_key", "")))
+
+        if (j.optString("_type") == "playlist" || j.has("entries")) {
+            val isYoutube = j.optString("extractor_key").contains("youtube", ignoreCase = true)
+            val arr = j.optJSONArray("entries")
+            val entries = mutableListOf<Entry>()
+            if (arr != null) for (i in 0 until arr.length()) {
+                val e = arr.optJSONObject(i) ?: continue
+                val title = e.optString("title", "")
+                if (title == "[Private video]" || title == "[Deleted video]") continue
+                var link = e.optString("webpage_url", "").ifEmpty { e.optString("url", "") }
+                if (link.isNotEmpty() && !link.startsWith("http")) {
+                    if (!isYoutube) continue
+                    link = "https://www.youtube.com/watch?v=$link"
+                }
+                if (link.isEmpty()) continue
+                entries += Entry(link, title.ifEmpty { "Video ${i + 1}" },
+                    e.optDouble("duration").takeIf { !it.isNaN() }, i + 1)
+            }
+            if (entries.size == 1 && entries[0].url != url) return@withContext fetchInfo(entries[0].url)
+            if (entries.isEmpty()) throw RuntimeException("No downloadable videos found on this page.")
+            val thumb = bestThumb(j) ?: arr?.let { a ->
+                (0 until a.length()).asSequence().mapNotNull { a.optJSONObject(it)?.let(::bestThumb) }.firstOrNull()
+            }
+            return@withContext MediaInfo("playlist", j.optString("title", "Playlist"),
+                j.optString("uploader", j.optString("channel", "")), thumb, null, emptyList(), entries, url, site)
+        }
+
+        val heights = mutableSetOf<Int>()
+        j.optJSONArray("formats")?.let { f ->
+            for (i in 0 until f.length()) {
+                val fo = f.optJSONObject(i) ?: continue
+                val h = fo.optInt("height", 0)
+                if (h > 0 && fo.optString("vcodec") != "none") heights += h
+            }
+        }
+        val subs = j.optJSONObject("subtitles")?.keys()?.asSequence()?.filter { it != "live_chat" }?.toList().orEmpty()
+        val auto = (j.optJSONObject("automatic_captions")?.length() ?: 0) > 0
+        MediaInfo("video", j.optString("title", url), j.optString("uploader", j.optString("channel", "")),
+            bestThumb(j), j.optDouble("duration").takeIf { !it.isNaN() }, heights.sortedDescending(),
+            emptyList(), j.optString("webpage_url", url), site, subs.sorted(), auto)
+    }
+
+    private fun bestThumb(j: JSONObject): String? {
+        j.optString("thumbnail", "").takeIf { it.isNotEmpty() }?.let { return it }
+        val t = j.optJSONArray("thumbnails") ?: return null
+        return if (t.length() > 0) t.optJSONObject(t.length() - 1)?.optString("url") else null
+    }
+
+    private fun siteName(key: String): String =
+        if (key.isEmpty() || key.equals("generic", true)) "Website" else key.replace(Regex("(Tab|Playlist|IE)$"), "")
+
+    /** Quality options that make sense for this video (like the desktop app). */
+    fun qualityChoices(info: MediaInfo): List<String> {
+        if (info.kind == "playlist" || info.heights.isEmpty()) return QUALITY_CHOICES
+        val max = info.heights.max()
+        val list = QUALITY_CHOICES.filter { q ->
+            val h = Regex("^(\\d+)p").find(q)?.groupValues?.get(1)?.toInt() ?: return@filter true
+            h <= max
+        }.toMutableList()
+        if (list.size == 2) list.add(1, "${max}p")
+        return list
+    }
+
+    /**
+     * Builds the yt-dlp command for one download into its own work folder.
+     * [subMode] = "off" | "file" (separate .srt) | "embed" (inside the video), [subLangs] = e.g. "ar,en"
+     */
+    fun buildRequest(url: String, quality: String, workDir: File, prefix: String,
+                     subMode: String = "off", subLangs: String = "en", fast: Boolean = true): YoutubeDLRequest {
+        val req = YoutubeDLRequest(url)
+        req.addOption("-o", File(workDir, "$prefix%(title).150B.%(ext)s").absolutePath)
+        req.addOption("--no-playlist")
+        req.addOption("--no-mtime")
+        req.addOption("--newline")
+        req.addOption("--retries", 10)
+        req.addOption("--fragment-retries", 10)
+        req.addOption("--concurrent-fragments", 8)
+        if (fast) {
+            // aria2c: yt-dlp runs it with 16 connections per file -> much faster on most servers.
+            // --summary-interval=1 makes it print progress every second (read by the progress bar)
+            req.addOption("--downloader", "libaria2c.so")
+            req.addOption("--external-downloader-args", "aria2c:\"--summary-interval=1\"")
+        } else {
+            req.addOption("--http-chunk-size", "10M")   // avoids YouTube's per-connection throttling
+        }
+        if (subMode != "off" && !quality.startsWith("Audio")) {
+            val langs = subLangs.split(',', ' ', ';').map { it.trim() }.filter { it.isNotEmpty() }
+                .joinToString(",") { if (it.contains('*')) it else "$it.*" }   // "en" also matches en-US, en-GB...
+            req.addOption("--write-subs")
+            req.addOption("--write-auto-subs")
+            req.addOption("--sub-langs", langs.ifEmpty { "en.*" })
+            req.addOption("--convert-subs", "srt")
+            if (subMode == "embed") req.addOption("--embed-subs")
+        }
+        if (quality.startsWith("Audio")) {
+            req.addOption("-f", "ba/b")
+            req.addOption("-x")
+            req.addOption("--audio-format", "mp3")
+            req.addOption("--audio-quality", "192K")
+            req.addOption("--embed-metadata")
+        } else {
+            req.addOption("-f", "bv*+ba/b")
+            req.addOption("--merge-output-format", "mp4")
+            val h = Regex("^(\\d+)p").find(quality)?.groupValues?.get(1)
+            req.addOption("-S", if (h != null) "res:$h,vcodec:h264,acodec:aac" else "res,fps,vcodec:h264,acodec:aac")
+        }
+        return req
+    }
+
+    // native:  "[download]  12.3% of ~ 45.00MiB at 3.21MiB/s ETA 00:12"
+    // aria2c:  "[#2089b0 40MiB/150MiB(26%) CN:16 DL:13MiB ETA:8s]"
+    private val speedRe = Regex("at\\s+([\\d.]+\\s*[KMG]i?B/s)")
+    private val sizeRe = Regex("of\\s+~?\\s*([\\d.]+\\s*[KMG]i?B)")
+    private val aSpeedRe = Regex("DL:([\\d.]+[KMG]?i?B)")
+    private val aSizeRe = Regex("/([\\d.]+[KMG]i?B)\\(")
+
+    fun parseSpeed(line: String): String? = (speedRe.find(line)?.groupValues?.get(1)
+        ?: aSpeedRe.find(line)?.groupValues?.get(1)?.let { "$it/s" })?.replace("iB", "B")
+    fun parseSize(line: String): String? = (sizeRe.find(line) ?: aSizeRe.find(line))?.groupValues?.get(1)?.replace("iB", "B")
+    fun isPostProcessing(line: String) =
+        line.startsWith("[Merger]") || line.startsWith("[ExtractAudio]") || line.startsWith("[VideoConvertor]") ||
+            line.startsWith("[Metadata]") || line.startsWith("[FixupM3u8]")
+
+    fun friendlyError(raw: String): String {
+        val text = raw.lines().lastOrNull { it.contains("ERROR") }?.substringAfter("ERROR:")?.trim()
+            ?: raw.lines().firstOrNull { it.isNotBlank() } ?: raw
+        val low = text.lowercase(Locale.ROOT)
+        return when {
+            "unsupported url" in low -> "No video found on this page (or this website isn't supported)."
+            listOf("timed out", "unable to resolve", "network is unreachable", "failed to resolve", "connection")
+                .any { it in low } -> "Network problem - check your internet connection and try again."
+            "not found" in low || "404" in low -> "This video wasn't found - it may be deleted or the link is wrong."
+            "drm" in low -> "This video is DRM-protected and can't be downloaded."
+            Regex("\\b(login|logged-in|sign in|private|age[- ]restricted)\\b").containsMatchIn(low) ->
+                "This video needs you to be signed in (private or age-restricted)."
+            else -> text.take(200)
+        }
+    }
+}
+
+fun fmtTime(sec: Double?): String {
+    if (sec == null || sec < 0) return "--:--"
+    val s = sec.toLong()
+    val h = s / 3600
+    val m = (s % 3600) / 60
+    val r = s % 60
+    return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, r) else String.format(Locale.US, "%d:%02d", m, r)
+}

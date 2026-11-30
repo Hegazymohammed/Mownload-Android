@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- light phone theme (values-night/ has the dark one) so there's no flash at start -->
+    <style name="Theme.Mownload" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFF6F6F6</item>
+    </style>
+</resources>

@@ -1,0 +1,271 @@
+package com.mownload.app
+
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import androidx.core.content.ContextCompat
+import com.yausername.youtubedl_android.YoutubeDL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+
+enum class TaskState { QUEUED, RUNNING, PROCESSING, PAUSED, DONE, FAILED, CANCELLED }
+
+data class Task(
+    val id: String,
+    val url: String,
+    val title: String,
+    val quality: String,
+    val subFolder: String,     // e.g. playlist name ("" = straight into Download/Mownload)
+    val prefix: String,        // e.g. "01 - " for playlists
+    val seq: Long,
+    val state: TaskState = TaskState.QUEUED,
+    val progress: Float = 0f,  // 0..100
+    val speed: String = "",
+    val size: String = "",
+    val eta: Long = -1,
+    val message: String = "",
+    val resultUri: String? = null,
+    val userPaused: Boolean = false,
+    val subMode: String = "off",   // "off" | "file" | "embed"
+    val subLangs: String = "en",
+) {
+    val isActive get() = state == TaskState.RUNNING || state == TaskState.PROCESSING
+    val isFinished get() = state == TaskState.DONE || state == TaskState.FAILED || state == TaskState.CANCELLED
+}
+
+/**
+ * Ordered download queue: runs [atOnce] downloads at the same time (default 2), in the order they were added.
+ * Pause = stop the yt-dlp process but keep the partial file; resume re-runs it and yt-dlp continues.
+ * The list is saved to disk, so unfinished downloads continue after the app (or phone) restarts.
+ */
+object DownloadManager {
+    private lateinit var appContext: Context
+    private val _tasks = MutableStateFlow<List<Task>>(emptyList())
+    val tasks: StateFlow<List<Task>> = _tasks
+    private val jobs = mutableMapOf<String, Job>()
+    private val stopReason = mutableMapOf<String, TaskState>()   // why a process was killed (PAUSED / CANCELLED)
+    private var seq = 0L
+    private val lock = Any()
+
+    var atOnce: Int
+        get() = prefs.getInt("at_once", 2)
+        set(v) { prefs.edit().putInt("at_once", v.coerceIn(1, 5)).apply(); pump() }
+
+    private val prefs by lazy { appContext.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+    private val stateFile by lazy { File(appContext.filesDir, "downloads.json") }
+    private fun workDir(id: String) = File(appContext.cacheDir, "work/$id").apply { mkdirs() }
+
+    fun init(context: Context) {
+        appContext = context.applicationContext
+        restore()
+    }
+
+    // ------------------------------------------------------------------ public actions
+
+    fun enqueue(items: List<Triple<String, String, String>>, quality: String, subFolder: String,
+                subMode: String = "off", subLangs: String = "en") {
+        // items = (url, title, prefix)
+        val new = items.map { (url, title, prefix) ->
+            Task(UUID.randomUUID().toString(), url, title, quality, subFolder, prefix, ++seq,
+                subMode = subMode, subLangs = subLangs)
+        }
+        _tasks.update { new.reversed() + it }   // newest on top, batch keeps its own order when sorted by seq
+        save(); pump()
+    }
+
+    fun pause(id: String) {
+        val t = find(id) ?: return
+        when (t.state) {
+            TaskState.QUEUED -> set(id) { it.copy(state = TaskState.PAUSED, userPaused = true) }
+            TaskState.RUNNING -> {
+                set(id) { it.copy(userPaused = true, message = "Pausing…") }
+                stopProcess(id, TaskState.PAUSED)
+            }
+            else -> {}
+        }
+        save()
+    }
+
+    fun resume(id: String) {
+        val t = find(id) ?: return
+        if (t.state == TaskState.PAUSED || t.state == TaskState.FAILED) {
+            set(id) { it.copy(state = TaskState.QUEUED, userPaused = false, message = "") }
+            save(); pump()
+        }
+    }
+
+    fun cancel(id: String) {
+        val t = find(id) ?: return
+        if (t.isActive) stopProcess(id, TaskState.CANCELLED)
+        else if (!t.isFinished) {
+            set(id) { it.copy(state = TaskState.CANCELLED, message = "Cancelled") }
+            workDir(id).deleteRecursively()
+        }
+        save()
+    }
+
+    fun remove(id: String) {
+        _tasks.update { list -> list.filterNot { it.id == id } }
+        save()
+    }
+
+    fun pauseAll() = _tasks.value.filter { it.state == TaskState.QUEUED || it.state == TaskState.RUNNING }
+        .forEach { pause(it.id) }
+
+    fun resumeAll() = _tasks.value.filter { it.state == TaskState.PAUSED }.sortedBy { it.seq }.forEach { resume(it.id) }
+
+    fun clearFinished() {
+        _tasks.update { list -> list.filterNot { it.isFinished } }
+        save()
+    }
+
+    // ------------------------------------------------------------------ queue
+
+    /** Start waiting downloads, oldest first, while fewer than [atOnce] are running. */
+    fun pump() {
+        if (!MownloadApp.engineReady.isCompleted) return
+        synchronized(lock) {
+            val running = _tasks.value.count { it.isActive }
+            val free = atOnce - running
+            if (free <= 0) return
+            _tasks.value.filter { it.state == TaskState.QUEUED }.sortedBy { it.seq }.take(free).forEach { start(it) }
+        }
+        ensureService()
+    }
+
+    private fun start(task: Task) {
+        set(task.id) { it.copy(state = TaskState.RUNNING, message = "Starting…") }
+        jobs[task.id] = MownloadApp.appScope.launch(Dispatchers.IO) {
+            val dir = workDir(task.id)
+            try {
+                val callback: (Float, Long, String) -> Unit = { progress, eta, line ->
+                    if (Engine.isPostProcessing(line)) {
+                        set(task.id) { it.copy(state = TaskState.PROCESSING, progress = 100f, message = "Processing…") }
+                    } else if (progress >= 0) {
+                        set(task.id) {
+                            if (it.state != TaskState.RUNNING) it else it.copy(
+                                progress = progress, eta = eta, message = "",
+                                speed = Engine.parseSpeed(line) ?: it.speed, size = Engine.parseSize(line) ?: it.size)
+                        }
+                    }
+                }
+                val fast = Settings.fastMode
+                try {
+                    YoutubeDL.getInstance().execute(
+                        Engine.buildRequest(task.url, task.quality, dir, task.prefix, task.subMode, task.subLangs, fast),
+                        task.id, callback)
+                } catch (e: YoutubeDL.CanceledException) {
+                    throw e
+                } catch (e: Exception) {
+                    // some sites don't like many connections: retry once in normal mode
+                    if (!fast || stopReason.containsKey(task.id)) throw e
+                    Log.w(MownloadApp.TAG, "fast mode failed, retrying normally: ${e.message}")
+                    set(task.id) { it.copy(message = "Retrying in normal mode…") }
+                    YoutubeDL.getInstance().execute(
+                        Engine.buildRequest(task.url, task.quality, dir, task.prefix, task.subMode, task.subLangs, false),
+                        task.id, callback)
+                }
+                set(task.id) { it.copy(state = TaskState.PROCESSING, progress = 100f, message = "Saving…") }
+                val files = Storage.publish(appContext, dir, task.subFolder)
+                dir.deleteRecursively()
+                val main = files.firstOrNull()
+                main?.let {
+                    History.add(HistoryItem(task.id, task.title, it.name, it.uri.toString(), it.size, task.quality,
+                        it.folder, task.url, System.currentTimeMillis()))
+                }
+                set(task.id) { it.copy(state = TaskState.DONE, message = "Completed", resultUri = main?.uri?.toString()) }
+            } catch (e: Throwable) {
+                when (stopReason.remove(task.id)) {
+                    TaskState.PAUSED -> set(task.id) { it.copy(state = TaskState.PAUSED, message = "") }
+                    TaskState.CANCELLED -> {
+                        dir.deleteRecursively()
+                        set(task.id) { it.copy(state = TaskState.CANCELLED, message = "Cancelled") }
+                    }
+                    else -> {
+                        Log.w(MownloadApp.TAG, "download failed", e)
+                        set(task.id) { it.copy(state = TaskState.FAILED, message = Engine.friendlyError(e.message ?: e.toString())) }
+                    }
+                }
+            } finally {
+                jobs.remove(task.id)
+                save()
+                pump()
+            }
+        }
+    }
+
+    private fun stopProcess(id: String, reason: TaskState) {
+        stopReason[id] = reason
+        if (!YoutubeDL.getInstance().destroyProcessById(id)) {
+            // process not started yet: the job will notice the state on its own
+            jobs[id]?.cancel()
+        }
+    }
+
+    private fun ensureService() {
+        if (_tasks.value.any { it.isActive || it.state == TaskState.QUEUED }) {
+            try {
+                ContextCompat.startForegroundService(appContext, Intent(appContext, DownloadService::class.java))
+            } catch (e: Exception) {
+                Log.w(MownloadApp.TAG, "could not start service: ${e.message}")
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ state helpers + persistence
+
+    private fun find(id: String) = _tasks.value.firstOrNull { it.id == id }
+    private fun set(id: String, f: (Task) -> Task) = _tasks.update { list -> list.map { if (it.id == id) f(it) else it } }
+
+    private fun save() {
+        try {
+            val arr = JSONArray()
+            _tasks.value.take(300).forEach { t ->
+                arr.put(JSONObject().apply {
+                    put("id", t.id); put("url", t.url); put("title", t.title); put("quality", t.quality)
+                    put("sub", t.subFolder); put("prefix", t.prefix); put("seq", t.seq)
+                    put("state", t.state.name); put("progress", t.progress.toDouble())
+                    put("message", t.message); put("uri", t.resultUri ?: ""); put("userPaused", t.userPaused)
+                    put("subMode", t.subMode); put("subLangs", t.subLangs)
+                })
+            }
+            val tmp = File(stateFile.parentFile, "downloads.tmp")
+            tmp.writeText(arr.toString())
+            tmp.renameTo(stateFile)
+        } catch (e: Exception) {
+            Log.w(MownloadApp.TAG, "save failed: ${e.message}")
+        }
+    }
+
+    private fun restore() {
+        try {
+            if (!stateFile.exists()) return
+            val arr = JSONArray(stateFile.readText())
+            val list = (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                var state = TaskState.valueOf(o.getString("state"))
+                val userPaused = o.optBoolean("userPaused")
+                // stopped because the app closed -> continue automatically; paused by the user -> stay paused
+                if (state == TaskState.RUNNING || state == TaskState.PROCESSING) state = TaskState.QUEUED
+                if (state == TaskState.PAUSED && !userPaused) state = TaskState.QUEUED
+                Task(o.getString("id"), o.getString("url"), o.getString("title"), o.getString("quality"),
+                    o.optString("sub"), o.optString("prefix"), o.getLong("seq"), state,
+                    o.optDouble("progress", 0.0).toFloat(), message = o.optString("message"),
+                    resultUri = o.optString("uri").ifEmpty { null }, userPaused = userPaused,
+                    subMode = o.optString("subMode", "off"), subLangs = o.optString("subLangs", "en"))
+            }
+            seq = list.maxOfOrNull { it.seq } ?: 0
+            _tasks.value = list
+        } catch (e: Exception) {
+            Log.w(MownloadApp.TAG, "restore failed: ${e.message}")
+        }
+    }
+}

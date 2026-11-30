@@ -1,0 +1,11 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+.kotlin/
+# release signing key - keep a private backup, never commit
+*.jks
+keystore.properties
+release/

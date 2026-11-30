@@ -1,0 +1,67 @@
+package com.mownload.app
+
+import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.util.Log
+import com.yausername.aria2c.Aria2c
+import com.yausername.ffmpeg.FFmpeg
+import com.yausername.youtubedl_android.YoutubeDL
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+class MownloadApp : Application() {
+
+    override fun onCreate() {
+        super.onCreate()
+        // Fast start: only small file reads here; the heavy engine unpacking runs in the background
+        Settings.init(this)
+        History.init(this)
+        DownloadManager.init(this)
+        appScope.launch(Dispatchers.IO) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_LOW))
+            startEngine()
+        }
+    }
+
+    /** Unpacks Python + yt-dlp + ffmpeg + aria2c (only slow on the very first launch), then updates yt-dlp. */
+    private fun startEngine() {
+        try {
+            YoutubeDL.getInstance().init(this)
+            FFmpeg.getInstance().init(this)
+            try { Aria2c.getInstance().init(this) } catch (e: Exception) { Log.w(TAG, "aria2c unavailable: ${e.message}") }
+            engineReady.complete(Unit)
+            _engineStatus.value = ""
+            DownloadManager.pump()
+        } catch (e: Exception) {
+            Log.e(TAG, "engine init failed", e)
+            _engineStatus.value = "Engine failed to start: ${e.message}"
+            return
+        }
+        // YouTube changes often: keep yt-dlp fresh, but check at most once a day
+        if (Settings.shouldCheckUpdate()) {
+            try {
+                val status = YoutubeDL.getInstance().updateYoutubeDL(this, YoutubeDL.UpdateChannel._STABLE)
+                Settings.markUpdateChecked()
+                Log.i(TAG, "yt-dlp update: $status")
+            } catch (e: Exception) {
+                Log.w(TAG, "yt-dlp update skipped: ${e.message}")
+            }
+        }
+    }
+
+    companion object {
+        const val TAG = "Mownload"
+        const val CHANNEL_ID = "downloads"
+        val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val engineReady = CompletableDeferred<Unit>()
+        private val _engineStatus = MutableStateFlow("Preparing download engine…")
+        val engineStatus: StateFlow<String> = _engineStatus
+    }
+}

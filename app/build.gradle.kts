@@ -20,8 +20,8 @@ android {
         applicationId = "com.mownload.app"
         minSdk = 29          // Android 10+
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 5
+        versionName = "1.3.1"
         // The app is in English and Arabic only: drop the other languages that libraries bring in
         resourceConfigurations += listOf("en", "ar")
     }

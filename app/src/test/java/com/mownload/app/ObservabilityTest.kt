@@ -41,6 +41,30 @@ class PrivacyTest {
         assertEquals("vimeo.com", Privacy.host("https://vimeo.com/123"))
         assertEquals("?", Privacy.host("not a link"))
     }
+
+    @Test fun linksInMessagesAreReducedToTheWebsite() {
+        assertEquals("Unable to download <youtube.com link> (403)",
+            Privacy.scrub("Unable to download https://m.youtube.com/watch?v=SECRET123&t=5 (403)"))
+        assertEquals("open failed: <media link>", Privacy.scrub("open failed: content://media/external/downloads/42"))
+    }
+
+    @Test fun videoIdsAreRemovedFromYtDlpErrors() {
+        assertEquals("ERROR: [youtube] <id>: Video unavailable", Privacy.scrub("ERROR: [youtube] dQw4w9WgXcQ: Video unavailable"))
+        assertEquals("bad request v=<id> list=<id>", Privacy.scrub("bad request v=dQw4w9WgXcQ list=PL1234abcd"))
+    }
+
+    @Test fun ordinaryTextIsUnchanged() {
+        assertEquals("youtube.com • 720p • fast", Privacy.scrub("youtube.com • 720p • fast"))
+    }
+}
+
+class ScrubbedReportsTest {
+    @Test fun crashTextInReportsIsScrubbed() {
+        val r = Reports.build("Crash", DeviceInfo("1", "15", 35, "d", "a"), emptyList(),
+            crash = "java.io.IOException: failed https://youtu.be/SECRET123")
+        assertTrue(r.contains("<youtu.be link>"))
+        assertFalse(r.contains("SECRET123"))
+    }
 }
 
 class ReportsTest {

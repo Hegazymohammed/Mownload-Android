@@ -45,6 +45,19 @@ class RingLog(private val max: Int) {
 object Privacy {
     fun host(url: String): String =
         try { java.net.URI(url.trim()).host?.lowercase()?.removePrefix("www.")?.removePrefix("m.") ?: "?" } catch (_: Exception) { "?" }
+
+    private val urlRe = Regex("""(?i)\b(?:https?|content|file)://\S+""")
+    private val ytdlpIdRe = Regex("""\[([A-Za-z0-9_:]+)] [^\s:]+:""")     // "[youtube] dQw4w9WgXcQ:" -> "[youtube] <id>:"
+    private val ytIdParamRe = Regex("""(?i)\b(v=|list=)[A-Za-z0-9_-]+""")
+
+    /**
+     * Removes links (replaced by just their website) and video / playlist ids from any text that is logged or
+     * reported — e.g. yt-dlp error messages and crash messages. Unit-tested.
+     */
+    fun scrub(text: String): String = text
+        .replace(urlRe) { m -> "<" + host(m.value) + " link>" }
+        .replace(ytdlpIdRe) { m -> "[" + m.groupValues[1] + "] <id>:" }
+        .replace(ytIdParamRe) { m -> m.groupValues[1] + "<id>" }
 }
 
 /** App-wide diagnostics log: recent link readings and downloads with timings, saved on the phone only. */
@@ -61,8 +74,9 @@ object EventLog {
     }
 
     fun log(kind: String, detail: String, ms: Long = -1) {
-        ring.add(DiagEvent(System.currentTimeMillis(), kind, detail, ms))
-        Log.i(MownloadApp.TAG, "[$kind] $detail" + if (ms >= 0) " (${ms} ms)" else "")
+        val safe = Privacy.scrub(detail)   // never keep links or video ids, even inside error messages
+        ring.add(DiagEvent(System.currentTimeMillis(), kind, safe, ms))
+        Log.i(MownloadApp.TAG, "[$kind] $safe" + if (ms >= 0) " (${ms} ms)" else "")
         _events.value = ring.snapshot()
         saver.request()   // fix #5: written at most every 2 s, not on every event
     }
@@ -104,7 +118,7 @@ object Reports {
         buildString {
             appendLine("=== $title ===")
             appendLine("Mownload ${device.appVersion} • Android ${device.androidVersion} (SDK ${device.sdk}) • ${device.device} • ${device.abi}")
-            if (crash != null) { appendLine(); appendLine("--- crash ---"); appendLine(crash.trim()) }
+            if (crash != null) { appendLine(); appendLine("--- crash ---"); appendLine(Privacy.scrub(crash.trim())) }
             appendLine(); appendLine("--- recent events ---")
             if (events.isEmpty()) appendLine("(none)")
             events.takeLast(lastEvents).forEach { e ->

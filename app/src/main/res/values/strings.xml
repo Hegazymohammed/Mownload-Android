@@ -224,6 +224,17 @@
     <string name="unlock">Unlock</string>
     <string name="ok">OK</string>
 
+    <!-- observability + remote config -->
+    <string name="crash_title">Mownload closed unexpectedly</string>
+    <string name="crash_text">Send a report so it can be fixed? It has no personal data, only technical details and website names (no links or titles).</string>
+    <string name="send_report">Send report</string>
+    <string name="report_github">Report on GitHub</string>
+    <string name="diagnostics">🩺 Diagnostics</string>
+    <string name="diag_hint">Recent link readings and downloads with how long they took. Share it when something is slow or fails. It stays on your phone unless you share it.</string>
+    <string name="diag_empty">Nothing recorded yet.</string>
+    <string name="share_report">Share report</string>
+    <string name="outdated">This version is too old to work reliably. Please update.</string>
+
     <!-- errors -->
     <string name="err_unsupported">No video found on this page (or this website isn\'t supported).</string>
     <string name="err_network">Network problem. Check your internet connection and try again.</string>

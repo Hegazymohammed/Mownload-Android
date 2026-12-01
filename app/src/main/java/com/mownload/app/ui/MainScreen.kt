@@ -232,6 +232,9 @@ fun MainScreen(vm: MainViewModel) {
         }
         Column(Modifier.weight(1f).fillMaxSize()) {
             UpdateBanner()
+            OutdatedBanner()
+            CrashBanner()
+            NoticeBanner()
             clipLink?.let { link ->
                 ClipboardBanner(link,
                     onDownload = {
@@ -779,6 +782,8 @@ private fun SettingsTab() {
     }
     val ctx = LocalContext.current
     var pinDialog by remember { mutableStateOf<String?>(null) }   // "enable" | "disable"
+    var showDiag by rememberSaveable { mutableStateOf(false) }
+    if (showDiag) { DiagnosticsScreen { showDiag = false }; return }
     val scope = rememberCoroutineScope()
     var atOnce by remember { mutableIntStateOf(DownloadManager.atOnce) }
     var subLangs by remember { mutableStateOf(Settings.subLangs) }
@@ -903,6 +908,9 @@ private fun SettingsTab() {
                     is UpdateState.Failed -> if (s.info == null) stringResource(R.string.update_failed, s.message) else ""
                     else -> ""
                 }, color = muted, fontSize = 12.sp)
+            }
+            OutlinedButton(onClick = { showDiag = true }, modifier = Modifier.padding(top = 6.dp)) {
+                Text(stringResource(R.string.diagnostics))
             }
         }
     }

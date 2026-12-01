@@ -1,5 +1,7 @@
 package com.mownload.app
 
+import com.mownload.app.diag.EventLog
+import com.mownload.app.diag.Privacy
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
@@ -72,7 +74,7 @@ object Engine {
      * instead of starting a second one.
      */
     suspend fun fetchInfo(url: String, useCache: Boolean = true): MediaInfo {
-        if (useCache) cached(url)?.let { return it }
+        if (useCache) cached(url)?.let { EventLog.log("read", Privacy.host(url) + " • from memory", 0); return it }
         val job = synchronized(inFlight) {
             inFlight.getOrPut(url) {
                 MownloadApp.appScope.async(Dispatchers.IO) {
@@ -99,21 +101,32 @@ object Engine {
     /** Reads a link: a single video (with its qualities) or a playlist (fast "flat" listing). */
     private suspend fun fetchInfoNow(url: String, skipJs: Boolean = true): MediaInfo = withContext(Dispatchers.IO) {
         MownloadApp.engineReady.await()
-        val fastYoutube = skipJs && isYoutubeLink(url)
+        val cfg = RemoteConfigStore.current.value
+        val fastYoutube = skipJs && cfg.youtubeSkipJs && isYoutubeLink(url)
         val req = YoutubeDLRequest(url).apply {
             addOption("--flat-playlist")
             addOption("-J")
             addOption("--no-warnings")
-            if (fastYoutube) addOption("--extractor-args", FAST_YOUTUBE_ARGS)
+            if (fastYoutube) addOption("--extractor-args", cfg.youtubeExtractorArgs)
+            cfg.extraArgs.forEach { (opt, v) -> if (v == null) addOption(opt) else addOption(opt, v) }
         }
+        val host = Privacy.host(url)
+        val started = System.currentTimeMillis()
         val out = try {
             YoutubeDL.getInstance().execute(req).out
         } catch (e: Exception) {
+            EventLog.log("read-failed", "$host • " + (if (fastYoutube) "fast" else "full") + " • " +
+                (e.message?.lineSequence()?.lastOrNull { it.isNotBlank() }?.take(160) ?: ""), System.currentTimeMillis() - started)
             // rare: the fast way failed for this video -> read it the slow, fully compatible way
             if (fastYoutube) return@withContext fetchInfoNow(url, skipJs = false)
             throw RuntimeException(friendlyError(e.message ?: e.toString()))
         }
-        if (fastYoutube && needsFullRead(out)) return@withContext fetchInfoNow(url, skipJs = false)
+        val tookMs = System.currentTimeMillis() - started
+        if (fastYoutube && needsFullRead(out)) {
+            EventLog.log("read-retry", "$host • fast read had no video formats", tookMs)
+            return@withContext fetchInfoNow(url, skipJs = false)
+        }
+        EventLog.log("read", "$host • " + (if (fastYoutube) "fast" else "full"), tookMs)
         val j = JSONObject(out)
         val site = siteName(j.optString("extractor_key", j.optString("ie_key", "")))
 
@@ -247,7 +260,9 @@ object Engine {
         // speed: with a saved info file yt-dlp skips reading the website again and starts downloading at once
         val req = if (infoJson != null) YoutubeDLRequest(emptyList<String>()).apply { addOption("--load-info-json", infoJson) }
                   else YoutubeDLRequest(url)
-        if (skipJs && isYoutubeLink(url)) req.addOption("--extractor-args", FAST_YOUTUBE_ARGS)
+        val cfg = RemoteConfigStore.current.value
+        if (skipJs && cfg.youtubeSkipJs && isYoutubeLink(url)) req.addOption("--extractor-args", cfg.youtubeExtractorArgs)
+        cfg.extraArgs.forEach { (opt, v) -> if (v == null) req.addOption(opt) else req.addOption(opt, v) }
         req.addOption("-o", File(workDir, "$prefix%(title).150B.%(ext)s").absolutePath)
         req.addOption("--no-playlist")
         req.addOption("--no-mtime")

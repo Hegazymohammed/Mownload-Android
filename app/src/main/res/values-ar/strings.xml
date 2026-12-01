@@ -224,6 +224,17 @@
     <string name="unlock">فتح</string>
     <string name="ok">موافق</string>
 
+    <!-- observability + remote config -->
+    <string name="crash_title">أُغلق Mownload بشكل غير متوقع</string>
+    <string name="crash_text">هل تريد إرسال تقرير لإصلاح المشكلة؟ لا يحتوي على بيانات شخصية، فقط تفاصيل تقنية وأسماء المواقع (بدون روابط أو عناوين).</string>
+    <string name="send_report">إرسال التقرير</string>
+    <string name="report_github">الإبلاغ عبر GitHub</string>
+    <string name="diagnostics">🩺 التشخيص</string>
+    <string name="diag_hint">آخر قراءات الروابط والتنزيلات والوقت الذي استغرقته. شاركه عندما يحدث بطء أو خطأ. يبقى على هاتفك ما لم تشاركه.</string>
+    <string name="diag_empty">لا يوجد شيء مسجّل بعد.</string>
+    <string name="share_report">مشاركة التقرير</string>
+    <string name="outdated">هذا الإصدار قديم جدًا ولن يعمل بشكل موثوق. يرجى التحديث.</string>
+
     <!-- errors -->
     <string name="err_unsupported">لم يتم العثور على فيديو في هذه الصفحة (أو أن الموقع غير مدعوم).</string>
     <string name="err_network">مشكلة في الشبكة. تحقّق من اتصالك بالإنترنت وحاول مرة أخرى.</string>

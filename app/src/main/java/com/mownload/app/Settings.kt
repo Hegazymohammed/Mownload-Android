@@ -77,6 +77,20 @@ object Settings {
         private set
     fun updateTheme(v: String) { theme = v; prefs.edit().putString("theme", v).apply() }
 
+    /** Notices from config.json the user closed (by id), so they don't come back. */
+    private var dismissedNotices by mutableStateOf(setOf<String>())
+    fun isNoticeDismissed(id: String): Boolean {
+        if (dismissedNotices.isEmpty()) dismissedNotices = prefs.getStringSet("dismissed_notices", emptySet())!!.toSet()
+        return id in dismissedNotices
+    }
+    fun dismissNotice(id: String) {
+        dismissedNotices = dismissedNotices + id
+        prefs.edit().putStringSet("dismissed_notices", dismissedNotices).apply()
+    }
+
+    /** The remote config can change the fast-mode default, but never overrides the user's own choice. */
+    fun applyRemoteFastDefault(v: Boolean) { if (!prefs.contains("fast_mode")) fastMode = v }
+
     /** aria2c: many connections per file */
     var fastMode by mutableStateOf(true)
         private set

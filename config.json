@@ -1,0 +1,9 @@
+{
+  "_help": "Read by the Mownload app every 6 hours. Lets us change download behaviour without a new APK. Only allow-listed yt-dlp options are accepted (see RemoteConfig.kt).",
+  "youtube_skip_js": true,
+  "youtube_extractor_args": "youtube:player_skip=js",
+  "extra_args": [],
+  "fast_mode_default": true,
+  "min_version": "1.2.0",
+  "notice": { "id": "", "en": "", "ar": "" }
+}

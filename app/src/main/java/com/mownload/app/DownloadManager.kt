@@ -6,6 +6,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.util.Log
+import com.mownload.app.diag.EventLog
+import com.mownload.app.diag.Privacy
 import androidx.core.content.ContextCompat
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
@@ -191,6 +193,9 @@ object DownloadManager {
         set(task.id) { it.copy(state = TaskState.RUNNING, message = s(R.string.st_starting)) }
         jobs[task.id] = MownloadApp.appScope.launch(Dispatchers.IO) {
             val dir = workDir(task.id)
+            val host = Privacy.host(task.url)
+            val started = System.currentTimeMillis()
+            EventLog.log("download-start", "$host • ${task.quality}" + (if (Settings.fastMode) " • fast" else ""))
             try {
                 val callback: (Float, Long, String) -> Unit = { progress, eta, line ->
                     if (Engine.isPostProcessing(line)) {
@@ -220,6 +225,8 @@ object DownloadManager {
                     } catch (e: Exception) {
                         if (i == attempts.lastIndex || stopReason.containsKey(task.id)) throw e
                         Log.w(MownloadApp.TAG, "attempt ${i + 1} failed, trying a safer way: ${e.message}")
+                        EventLog.log("download-retry", "$host • attempt ${i + 1}/${attempts.size} " + attempt +
+                            " • " + (e.message?.lineSequence()?.lastOrNull { it.isNotBlank() }?.take(160) ?: ""))
                         set(task.id) { it.copy(message = s(R.string.st_retrying)) }
                     }
                 }
@@ -232,6 +239,8 @@ object DownloadManager {
                         it.folder, task.url, System.currentTimeMillis()))
                 }
                 set(task.id) { it.copy(state = TaskState.DONE, message = s(R.string.st_done), resultUri = main?.uri?.toString()) }
+                EventLog.log("download-done", "$host • ${task.quality} • " + ((main?.size ?: 0) / 1_048_576) + " MB",
+                    System.currentTimeMillis() - started)
             } catch (e: Throwable) {
                 when (stopReason.remove(task.id)) {
                     TaskState.PAUSED -> set(task.id) { it.copy(state = TaskState.PAUSED, message = "") }
@@ -241,6 +250,9 @@ object DownloadManager {
                     }
                     else -> {
                         Log.w(MownloadApp.TAG, "download failed", e)
+                        EventLog.log("download-failed", "$host • ${task.quality} • " +
+                            (e.message?.lineSequence()?.lastOrNull { it.isNotBlank() }?.take(200) ?: e.javaClass.simpleName),
+                            System.currentTimeMillis() - started)
                         set(task.id) { it.copy(state = TaskState.FAILED, message = Engine.friendlyError(e.message ?: e.toString())) }
                     }
                 }

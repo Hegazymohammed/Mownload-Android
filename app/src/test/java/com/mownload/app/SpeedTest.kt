@@ -51,10 +51,11 @@ class SpeedTest {
     }
 
     @Test fun attemptOrderFastestFirstThenSafer() {
-        assertEquals(listOf(Attempt(true, true), Attempt(false, true), Attempt(false, false)), downloadAttempts(true, true))
-        assertEquals(listOf(Attempt(false, true), Attempt(false, false)), downloadAttempts(false, true))
-        assertEquals(listOf(Attempt(true, false), Attempt(false, false)), downloadAttempts(true, false))
-        assertEquals(listOf(Attempt(false, false)), downloadAttempts(false, false))
+        val lastResort = Attempt(false, false, skipJs = false)   // solves YouTube's JS challenge: slow but most compatible
+        assertEquals(listOf(Attempt(true, true), Attempt(false, true), Attempt(false, false), lastResort), downloadAttempts(true, true))
+        assertEquals(listOf(Attempt(false, true), Attempt(false, false), lastResort), downloadAttempts(false, true))
+        assertEquals(listOf(Attempt(true, false), Attempt(false, false), lastResort), downloadAttempts(true, false))
+        assertEquals(listOf(Attempt(false, false), lastResort), downloadAttempts(false, false))
     }
 
     @Test fun youtubeIdsFromEveryLinkShape() {

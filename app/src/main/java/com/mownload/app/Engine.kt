@@ -84,19 +84,36 @@ object Engine {
         return job.await()
     }
 
+    /**
+     * Speed: YouTube without its JavaScript player. The Android engine can only solve YouTube's JS challenge with
+     * QuickJS, which takes from tens of seconds to minutes on a phone. Skipping the JS player still lists every
+     * quality (up to 4K) and the downloads are not throttled (measured: faster overall).
+     */
+    const val FAST_YOUTUBE_ARGS = "youtube:player_skip=js"
+
+    fun isYoutubeLink(url: String): Boolean {
+        val h = try { java.net.URI(url.trim()).host.orEmpty().lowercase() } catch (_: Exception) { "" }
+        return h == "youtu.be" || h == "youtube.com" || h.endsWith(".youtube.com")
+    }
+
     /** Reads a link: a single video (with its qualities) or a playlist (fast "flat" listing). */
-    private suspend fun fetchInfoNow(url: String): MediaInfo = withContext(Dispatchers.IO) {
+    private suspend fun fetchInfoNow(url: String, skipJs: Boolean = true): MediaInfo = withContext(Dispatchers.IO) {
         MownloadApp.engineReady.await()
+        val fastYoutube = skipJs && isYoutubeLink(url)
         val req = YoutubeDLRequest(url).apply {
             addOption("--flat-playlist")
             addOption("-J")
             addOption("--no-warnings")
+            if (fastYoutube) addOption("--extractor-args", FAST_YOUTUBE_ARGS)
         }
         val out = try {
             YoutubeDL.getInstance().execute(req).out
         } catch (e: Exception) {
+            // rare: the fast way failed for this video -> read it the slow, fully compatible way
+            if (fastYoutube) return@withContext fetchInfoNow(url, skipJs = false)
             throw RuntimeException(friendlyError(e.message ?: e.toString()))
         }
+        if (fastYoutube && needsFullRead(out)) return@withContext fetchInfoNow(url, skipJs = false)
         val j = JSONObject(out)
         val site = siteName(j.optString("extractor_key", j.optString("ie_key", "")))
 
@@ -149,6 +166,16 @@ object Engine {
         } catch (e: Exception) { null }
         base.copy(sizes = estimateSizes(j, base, duration), infoJson = infoFile, fetchedAt = System.currentTimeMillis())
     }
+
+    /** A single video that came back with no video qualities must be read again with the JS player (unit-tested). */
+    internal fun needsFullRead(json: String): Boolean = try {
+        val j = JSONObject(json)
+        if (j.optString("_type") == "playlist" || j.has("entries")) false
+        else {
+            val f = j.optJSONArray("formats")
+            f == null || (0 until f.length()).none { f.optJSONObject(it)?.optString("vcodec", "none").let { v -> v != null && v != "none" } }
+        }
+    } catch (_: Exception) { false }
 
     /** Deletes saved info files older than [INFO_JSON_MS] (they can't be reused any more). */
     fun cleanOldInfoFiles(now: Long = System.currentTimeMillis()) {
@@ -216,10 +243,11 @@ object Engine {
      */
     fun buildRequest(url: String, quality: String, workDir: File, prefix: String,
                      subMode: String = "off", subLangs: String = "en", fast: Boolean = true,
-                     infoJson: String? = null): YoutubeDLRequest {
+                     infoJson: String? = null, skipJs: Boolean = true): YoutubeDLRequest {
         // speed: with a saved info file yt-dlp skips reading the website again and starts downloading at once
         val req = if (infoJson != null) YoutubeDLRequest(emptyList<String>()).apply { addOption("--load-info-json", infoJson) }
                   else YoutubeDLRequest(url)
+        if (skipJs && isYoutubeLink(url)) req.addOption("--extractor-args", FAST_YOUTUBE_ARGS)
         req.addOption("-o", File(workDir, "$prefix%(title).150B.%(ext)s").absolutePath)
         req.addOption("--no-playlist")
         req.addOption("--no-mtime")

@@ -21,13 +21,16 @@ import java.util.UUID
 
 enum class TaskState { QUEUED, RUNNING, PROCESSING, PAUSED, DONE, FAILED, CANCELLED }
 
-data class Attempt(val useInfo: Boolean, val fast: Boolean)
+/** [skipJs] = read YouTube without its JavaScript player (no slow QuickJS challenge). */
+data class Attempt(val useInfo: Boolean, val fast: Boolean, val skipJs: Boolean = true)
 
 /** Order of download attempts, fastest first (pure + unit-tested). */
 fun downloadAttempts(canReuseInfo: Boolean, fastMode: Boolean): List<Attempt> = buildList {
     if (canReuseInfo) add(Attempt(useInfo = true, fast = fastMode))
     add(Attempt(useInfo = false, fast = fastMode))
     if (fastMode) add(Attempt(useInfo = false, fast = false))
+    // last resort: solve YouTube's JavaScript challenge (slow with QuickJS on phones, but the most compatible)
+    add(Attempt(useInfo = false, fast = false, skipJs = false))
 }
 
 data class Task(
@@ -208,7 +211,8 @@ object DownloadManager {
                     try {
                         YoutubeDL.getInstance().execute(
                             Engine.buildRequest(task.url, task.quality, dir, task.prefix, task.subMode, task.subLangs,
-                                fast = attempt.fast, infoJson = if (attempt.useInfo) task.infoJson else null),
+                                fast = attempt.fast, infoJson = if (attempt.useInfo) task.infoJson else null,
+                                skipJs = attempt.skipJs),
                             task.id, callback)
                         break
                     } catch (e: YoutubeDL.CanceledException) {

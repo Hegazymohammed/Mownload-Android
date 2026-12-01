@@ -242,8 +242,8 @@ fun MainScreen(vm: MainViewModel) {
             }
             Box(Modifier.weight(1f)) {
                 when (tab) {
-                    0 -> BrowseTab(browser, active = true) { link ->
-                        vm.url = link; vm.search(); tab = 1   // open it in the Download tab, ready to pick a quality
+                    0 -> BrowseTab(browser, active = true, onPrefetch = { vm.prefetch(it) }) { link, title ->
+                        vm.url = link; vm.search(title); tab = 1   // open it in the Download tab, ready to pick a quality
                     }
                     1 -> HomeTab(vm, tasks, snackbar)
                     2 -> MusicTab()
@@ -282,26 +282,18 @@ private fun UpdateBanner() {
     val scope = rememberCoroutineScope()
     val info = when (val s = state) {
         is UpdateState.Available -> s.info.takeIf { it.version != Updater.dismissedVersion }
-        is UpdateState.Downloading -> s.info
         is UpdateState.Failed -> s.info
         else -> null
     } ?: return
     Card(Modifier.fillMaxWidth().padding(10.dp), colors = CardDefaults.cardColors(containerColor = Coral.copy(alpha = 0.15f))) {
         Column(Modifier.padding(12.dp)) {
             Text("🎉 " + stringResource(R.string.update_available, info.version), fontWeight = FontWeight.Bold)
-            when (val s = state) {
-                is UpdateState.Downloading -> {
-                    Text(stringResource(R.string.update_downloading, s.percent), color = muted, fontSize = 12.sp)
-                    LinearProgressIndicator(progress = { s.percent / 100f }, color = Coral, modifier = Modifier.fillMaxWidth())
-                }
-                else -> {
-                    if (s is UpdateState.Failed) Text(s.message, color = muted, fontSize = 12.sp)
-                    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                        TextButton(onClick = { Updater.dismiss() }) { Text(stringResource(R.string.later)) }
-                        Button(onClick = { scope.launch { Updater.downloadAndInstall(ctx, info) } },
-                            colors = ButtonDefaults.buttonColors(containerColor = Coral)) { Text(stringResource(R.string.update_now)) }
-                    }
-                }
+            Text(stringResource(R.string.update_browser_hint), color = muted, fontSize = 12.sp)
+            (state as? UpdateState.Failed)?.let { Text(it.message, color = muted, fontSize = 12.sp) }
+            Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                TextButton(onClick = { Updater.dismiss() }) { Text(stringResource(R.string.later)) }
+                Button(onClick = { Updater.openDownload(ctx, info) },
+                    colors = ButtonDefaults.buttonColors(containerColor = Coral)) { Text(stringResource(R.string.update_now)) }
             }
         }
     }
@@ -379,9 +371,22 @@ private fun HomeTab(vm: MainViewModel, tasks: List<Task>, snackbar: SnackbarHost
                 color = muted, fontSize = 13.sp)
         }
         if (vm.loading) item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(10.dp)); Text(stringResource(R.string.reading_link), color = muted)
+            // instant preview: title + thumbnail now, qualities a moment later
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    vm.previewThumb?.let {
+                        AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop,
+                            modifier = Modifier.width(128.dp).height(72.dp).clip(RoundedCornerShape(8.dp)).background(Color.Gray))
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        vm.previewTitle?.let { Text(it, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Coral)
+                            Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.reading_link), color = muted, fontSize = 13.sp)
+                        }
+                    }
+                }
             }
         }
         vm.error?.let { e -> item { Text("⚠ $e", color = Color(0xFFE07A5F)) } }
@@ -888,7 +893,7 @@ private fun SettingsTab() {
             Text(stringResource(R.string.legal_line), color = muted, fontSize = 12.sp)
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                 OutlinedButton(onClick = { scope.launch { Updater.check(ctx) } },
-                    enabled = updateState !is UpdateState.Checking && updateState !is UpdateState.Downloading) {
+                    enabled = updateState !is UpdateState.Checking) {
                     Text(stringResource(R.string.check_updates))
                 }
                 Spacer(Modifier.width(10.dp))

@@ -7,6 +7,7 @@ import android.util.Log
 import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +48,11 @@ class MownloadApp : Application() {
             engineReady.complete(Unit)
             _engineStatus.value = ""
             DownloadManager.pump()
+            // Speed: run yt-dlp once now so Python and its files are loaded into memory before the first search
+            try {
+                YoutubeDL.getInstance().execute(YoutubeDLRequest(emptyList<String>()).apply { addOption("--version") })
+            } catch (e: Exception) { Log.w(TAG, "warm-up skipped: ${e.message}") }
+            Engine.cleanOldInfoFiles()
         } catch (e: Exception) {
             Log.e(TAG, "engine init failed", e)
             _engineStatus.value = getString(R.string.engine_failed, e.message ?: "")

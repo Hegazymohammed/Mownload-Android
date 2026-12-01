@@ -1,18 +1,16 @@
 package com.mownload.app
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.provider.Settings as AndroidSettings
 import android.util.Log
-import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -23,14 +21,13 @@ sealed interface UpdateState {
     data object Checking : UpdateState
     data object UpToDate : UpdateState
     data class Available(val info: UpdateInfo) : UpdateState
-    data class Downloading(val info: UpdateInfo, val percent: Int) : UpdateState
     data class Failed(val info: UpdateInfo?, val message: String) : UpdateState
 }
 
 /**
- * In-app updates from GitHub Releases (Mownload isn't on Google Play).
- * Picks the APK for this phone's CPU, downloads it and opens the Android installer.
- * Updates install over the current app because they're signed with the same key.
+ * Update checks against GitHub Releases (Mownload isn't on Google Play).
+ * The APK is downloaded by the phone's browser and installed by Android's own installer, so Mownload
+ * doesn't need the "install other apps" permission (a common antivirus red flag).
  */
 object Updater {
     private const val API = "https://api.github.com/repos/Hegazymohammed/Mownload-Android/releases/latest"
@@ -48,17 +45,16 @@ object Updater {
             }
             val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
             val tag = json.getString("tag_name").removePrefix("v")
-            val current = currentVersion(context)
-            if (!isNewer(tag, current)) {
+            if (!isNewer(tag, currentVersion(context))) {
                 _state.value = if (quiet) UpdateState.Idle else UpdateState.UpToDate
                 return@withContext
             }
-            val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a"
             val assets = json.getJSONArray("assets")
             val apks = (0 until assets.length()).map { assets.getJSONObject(it) }
                 .filter { it.getString("name").endsWith(".apk") }
-            val pick = apks.firstOrNull { it.getString("name").contains(abi) } ?: apks.firstOrNull()
+            val name = pickApk(apks.map { it.getString("name") }, Build.SUPPORTED_ABIS.toList())
                 ?: throw IllegalStateException("No APK in release $tag")
+            val pick = apks.first { it.getString("name") == name }
             _state.value = UpdateState.Available(UpdateInfo(tag, json.optString("body"),
                 pick.getString("browser_download_url"), pick.optLong("size")))
         } catch (e: Exception) {
@@ -67,55 +63,26 @@ object Updater {
         }
     }
 
-    /** Downloads the APK (with progress), then opens the installer. */
-    suspend fun downloadAndInstall(context: Context, info: UpdateInfo) = withContext(Dispatchers.IO) {
-        if (!context.packageManager.canRequestPackageInstalls()) {
-            // first time: the user must allow "install unknown apps" for Mownload
-            context.startActivity(Intent(AndroidSettings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            _state.value = UpdateState.Failed(info, context.getString(R.string.allow_install))
-            return@withContext
-        }
+    /** Opens the APK link in the browser; Android shows its installer when the download finishes. */
+    fun openDownload(context: Context, info: UpdateInfo) {
         try {
-            val dir = File(context.cacheDir, "update").apply { mkdirs() }
-            val apk = File(dir, "Mownload-${info.version}.apk")
-            val conn = (URL(info.apkUrl).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Mownload-Android")
-                connectTimeout = 20000; readTimeout = 30000
-            }
-            val total = conn.contentLengthLong.takeIf { it > 0 } ?: info.sizeBytes
-            var done = 0L
-            var lastPct = -1
-            conn.inputStream.use { input ->
-                apk.outputStream().use { out ->
-                    val buf = ByteArray(1 shl 16)
-                    while (true) {
-                        val n = input.read(buf); if (n < 0) break
-                        out.write(buf, 0, n); done += n
-                        val pct = if (total > 0) (done * 100 / total).toInt() else 0
-                        if (pct != lastPct) { lastPct = pct; _state.value = UpdateState.Downloading(info, pct) }
-                    }
-                }
-            }
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", apk)
-            context.startActivity(Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
-            _state.value = UpdateState.Available(info)
-        } catch (e: Exception) {
-            Log.w(MownloadApp.TAG, "update download failed", e)
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.apkUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: ActivityNotFoundException) {
             _state.value = UpdateState.Failed(info, e.message ?: "")
         }
     }
 
     fun dismiss() {
         (state.value as? UpdateState.Available)?.let { dismissedVersion = it.info.version }
-        if (state.value !is UpdateState.Downloading) _state.value = UpdateState.Idle
+        _state.value = UpdateState.Idle
     }
 
     fun currentVersion(context: Context): String =
         try { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0" } catch (_: Exception) { "0" }
+
+    /** The APK built for this phone's CPU (first supported ABI wins), else the first APK. Pure + unit-tested. */
+    fun pickApk(names: List<String>, supportedAbis: List<String>): String? =
+        supportedAbis.firstNotNullOfOrNull { abi -> names.firstOrNull { it.contains(abi) } } ?: names.firstOrNull()
 
     /** "1.10.0" > "1.9.2" */
     fun isNewer(remote: String, local: String): Boolean {

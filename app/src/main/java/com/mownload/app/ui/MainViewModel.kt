@@ -32,7 +32,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var subLangs by mutableStateOf(com.mownload.app.Settings.subLangs)
     val selected = mutableStateListOf<Int>()   // playlist entry indexes that are ticked
 
-    fun search() {
+    /** Shown immediately while the qualities are still loading (title from the browser page, YouTube thumbnail). */
+    var previewTitle by mutableStateOf<String?>(null)
+        private set
+    var previewThumb by mutableStateOf<String?>(null)
+        private set
+
+    /** [title] = the page title when coming from the browser, so the card can appear instantly. */
+    fun search(title: String? = null) {
         val u = url.trim().let { if (it.isNotEmpty() && !it.startsWith("http")) "https://$it" else it }
         if (u.isEmpty() || loading) return
         if (com.mownload.app.KidsMode.enabled && com.mownload.app.KidsFilter.isBlocked(u)) {
@@ -40,20 +47,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         prefs.edit().putString("last_url", u).apply()
-        loading = true; error = null; info = null
+        error = null; info = null
+        previewTitle = title?.removeSuffix(" - YouTube")?.takeIf { it.isNotBlank() }
+        previewThumb = Engine.quickThumbnail(u)
+        // already read in the background (browser prefetch) or in the last 10 minutes -> instant
+        Engine.cached(u)?.let { show(it); return }
+        loading = true
         viewModelScope.launch {
             try {
-                val i = Engine.fetchInfo(u)
-                info = i
-                val choices = Engine.qualityChoices(i)
-                if (quality !in choices) quality = choices.first()
-                folderName = safeName(i.title)
-                selected.clear(); selected.addAll(i.entries.map { it.index })
+                show(Engine.fetchInfo(u))
             } catch (e: Exception) {
                 error = e.message ?: getApplication<Application>().getString(R.string.err_generic)
             } finally {
                 loading = false
             }
+        }
+    }
+
+    private fun show(i: MediaInfo) {
+        info = i
+        val choices = Engine.qualityChoices(i)
+        if (quality !in choices) quality = choices.first()
+        folderName = safeName(i.title)
+        selected.clear(); selected.addAll(i.entries.map { it.index })
+    }
+
+    private val prefetching = mutableSetOf<String>()
+
+    /**
+     * Speed: reads a video in the background as soon as it's opened in the browser,
+     * so tapping ⬇ Download shows the qualities instantly. Errors are ignored (search() shows them later).
+     */
+    fun prefetch(link: String) {
+        if (Engine.cached(link) != null || !prefetching.add(link)) return
+        viewModelScope.launch {
+            try { Engine.fetchInfo(link) } catch (_: Exception) { } finally { prefetching.remove(link) }
         }
     }
 
@@ -68,7 +96,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         com.mownload.app.Settings.setSubtitles(subMode, subLangs)   // remember as the default
         val sm = if (quality.startsWith("Audio")) "off" else subMode
         return if (i.kind == "video") {
-            DownloadManager.enqueue(listOf(Triple(i.url, i.title, "")), quality, "", sm, subLangs)
+            DownloadManager.enqueue(listOf(Triple(i.url, i.title, "")), quality, "", sm, subLangs,
+                infoJson = i.infoJson, infoTime = i.fetchedAt)   // download starts without a second lookup
             res.getString(R.string.added_one)
         } else {
             val chosen = i.entries.filter { it.index in selected }

@@ -126,9 +126,8 @@
     <string name="update_available">New version %1$s is available</string>
     <string name="update_now">Update</string>
     <string name="later">Later</string>
-    <string name="update_downloading">Downloading update… %1$d%%</string>
     <string name="update_failed">Update failed: %1$s</string>
-    <string name="allow_install">Allow Mownload to install updates, then tap Update again.</string>
+    <string name="update_browser_hint">Your browser downloads the new version. Open it when it finishes, then tap Update.</string>
 
     <!-- browser -->
     <string name="browse_hint">Search YouTube or type a website</string>

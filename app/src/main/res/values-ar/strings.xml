@@ -126,9 +126,8 @@
     <string name="update_available">يتوفر إصدار جديد %1$s</string>
     <string name="update_now">تحديث</string>
     <string name="later">لاحقًا</string>
-    <string name="update_downloading">جارٍ تنزيل التحديث… %1$d%%</string>
     <string name="update_failed">فشل التحديث: %1$s</string>
-    <string name="allow_install">اسمح لـ Mownload بتثبيت التحديثات، ثم اضغط «تحديث» مرة أخرى.</string>
+    <string name="update_browser_hint">سينزّل متصفحك الإصدار الجديد. افتحه عند اكتمال التنزيل، ثم اضغط «تحديث».</string>
 
     <!-- browser -->
     <string name="browse_hint">ابحث في يوتيوب أو اكتب عنوان موقع</string>

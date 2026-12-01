@@ -21,6 +21,15 @@ import java.util.UUID
 
 enum class TaskState { QUEUED, RUNNING, PROCESSING, PAUSED, DONE, FAILED, CANCELLED }
 
+data class Attempt(val useInfo: Boolean, val fast: Boolean)
+
+/** Order of download attempts, fastest first (pure + unit-tested). */
+fun downloadAttempts(canReuseInfo: Boolean, fastMode: Boolean): List<Attempt> = buildList {
+    if (canReuseInfo) add(Attempt(useInfo = true, fast = fastMode))
+    add(Attempt(useInfo = false, fast = fastMode))
+    if (fastMode) add(Attempt(useInfo = false, fast = false))
+}
+
 data class Task(
     val id: String,
     val url: String,
@@ -39,6 +48,8 @@ data class Task(
     val userPaused: Boolean = false,
     val subMode: String = "off",   // "off" | "file" | "embed"
     val subLangs: String = "en",
+    val infoJson: String? = null,  // saved info from the link lookup (lets the download start immediately)
+    val infoTime: Long = 0,
 ) {
     val isActive get() = state == TaskState.RUNNING || state == TaskState.PROCESSING
     val isFinished get() = state == TaskState.DONE || state == TaskState.FAILED || state == TaskState.CANCELLED
@@ -96,11 +107,12 @@ object DownloadManager {
     // ------------------------------------------------------------------ public actions
 
     fun enqueue(items: List<Triple<String, String, String>>, quality: String, subFolder: String,
-                subMode: String = "off", subLangs: String = "en") {
+                subMode: String = "off", subLangs: String = "en", infoJson: String? = null, infoTime: Long = 0) {
         // items = (url, title, prefix)
         val new = items.map { (url, title, prefix) ->
             Task(UUID.randomUUID().toString(), url, title, quality, subFolder, prefix, ++seq,
-                subMode = subMode, subLangs = subLangs)
+                subMode = subMode, subLangs = subLangs,
+                infoJson = if (items.size == 1) infoJson else null, infoTime = infoTime)
         }
         _tasks.update { new.reversed() + it }   // newest on top, batch keeps its own order when sorted by seq
         save(); pump()
@@ -188,21 +200,24 @@ object DownloadManager {
                         }
                     }
                 }
-                val fast = Settings.fastMode
-                try {
-                    YoutubeDL.getInstance().execute(
-                        Engine.buildRequest(task.url, task.quality, dir, task.prefix, task.subMode, task.subLangs, fast),
-                        task.id, callback)
-                } catch (e: YoutubeDL.CanceledException) {
-                    throw e
-                } catch (e: Exception) {
-                    // some sites don't like many connections: retry once in normal mode
-                    if (!fast || stopReason.containsKey(task.id)) throw e
-                    Log.w(MownloadApp.TAG, "fast mode failed, retrying normally: ${e.message}")
-                    set(task.id) { it.copy(message = s(R.string.st_retrying)) }
-                    YoutubeDL.getInstance().execute(
-                        Engine.buildRequest(task.url, task.quality, dir, task.prefix, task.subMode, task.subLangs, false),
-                        task.id, callback)
+                // Try the fastest way first, then safer ones:
+                //  1. saved info file (no second website lookup) 2. read the link again 3. normal (non-aria2c) mode
+                val reuse = Engine.canReuseInfo(task.infoJson, task.infoTime) && File(task.infoJson!!).exists()
+                val attempts = downloadAttempts(reuse, Settings.fastMode)
+                for ((i, attempt) in attempts.withIndex()) {
+                    try {
+                        YoutubeDL.getInstance().execute(
+                            Engine.buildRequest(task.url, task.quality, dir, task.prefix, task.subMode, task.subLangs,
+                                fast = attempt.fast, infoJson = if (attempt.useInfo) task.infoJson else null),
+                            task.id, callback)
+                        break
+                    } catch (e: YoutubeDL.CanceledException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (i == attempts.lastIndex || stopReason.containsKey(task.id)) throw e
+                        Log.w(MownloadApp.TAG, "attempt ${i + 1} failed, trying a safer way: ${e.message}")
+                        set(task.id) { it.copy(message = s(R.string.st_retrying)) }
+                    }
                 }
                 set(task.id) { it.copy(state = TaskState.PROCESSING, progress = 100f, message = s(R.string.st_saving)) }
                 val files = Storage.publish(appContext, dir, task.subFolder)
@@ -266,6 +281,7 @@ object DownloadManager {
                     put("state", t.state.name); put("progress", t.progress.toDouble())
                     put("message", t.message); put("uri", t.resultUri ?: ""); put("userPaused", t.userPaused)
                     put("subMode", t.subMode); put("subLangs", t.subLangs)
+                    put("infoJson", t.infoJson ?: ""); put("infoTime", t.infoTime)
                 })
             }
             val tmp = File(stateFile.parentFile, "downloads.tmp")
@@ -291,7 +307,8 @@ object DownloadManager {
                     o.optString("sub"), o.optString("prefix"), o.getLong("seq"), state,
                     o.optDouble("progress", 0.0).toFloat(), message = o.optString("message"),
                     resultUri = o.optString("uri").ifEmpty { null }, userPaused = userPaused,
-                    subMode = o.optString("subMode", "off"), subLangs = o.optString("subLangs", "en"))
+                    subMode = o.optString("subMode", "off"), subLangs = o.optString("subLangs", "en"),
+                    infoJson = o.optString("infoJson").ifEmpty { null }, infoTime = o.optLong("infoTime"))
             }
             seq = list.maxOfOrNull { it.seq } ?: 0
             _tasks.value = list

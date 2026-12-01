@@ -41,6 +41,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +72,7 @@ class BrowserState {
     var progress by mutableIntStateOf(100)
     var canGoBack by mutableStateOf(false)
     var showHome by mutableStateOf(true)   // start page with site shortcuts
+    var title by mutableStateOf("")        // page title: shown instantly on the download card
 }
 
 /** Shortcut tiles on the start page (no brand logos: a coloured letter for each site). */
@@ -163,15 +165,26 @@ fun createWebView(context: Context, state: BrowserState): WebView = WebView(cont
     }
     webChromeClient = object : WebChromeClient() {
         override fun onProgressChanged(view: WebView, newProgress: Int) { state.progress = newProgress }
+        override fun onReceivedTitle(view: WebView, title: String?) { state.title = title.orEmpty() }
     }
     state.webView = this   // pages load only when the user opens a site (fast start, saves data)
 }
 
 @Composable
-fun BrowseTab(state: BrowserState, active: Boolean, onDownload: (String) -> Unit) {
+fun BrowseTab(state: BrowserState, active: Boolean, onPrefetch: (String) -> Unit = {},
+              onDownload: (link: String, title: String?) -> Unit) {
     val focus = LocalFocusManager.current
     var text by remember { mutableStateOf("") }
     val web = state.webView
+
+    // Speed: start reading the video in the background as soon as it's opened (after a short pause,
+    // so scrolling past videos doesn't start lookups). Tapping ⬇ Download is then instant.
+    LaunchedEffect(state.url) {
+        if (!state.showHome && isDownloadable(state.url)) {
+            kotlinx.coroutines.delay(700)
+            onPrefetch(cleanLink(state.url))
+        }
+    }
     fun open(url: String) {
         state.showHome = false
         val ctx = web?.context ?: return
@@ -230,7 +243,7 @@ fun BrowseTab(state: BrowserState, active: Boolean, onDownload: (String) -> Unit
             }, modifier = Modifier.fillMaxSize())
             if (isDownloadable(state.url)) {
                 ExtendedFloatingActionButton(
-                    onClick = { web?.onPause(); onDownload(cleanLink(state.url)) },
+                    onClick = { web?.onPause(); onDownload(cleanLink(state.url), state.title) },
                     containerColor = Coral, contentColor = Color.White,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
                 ) {

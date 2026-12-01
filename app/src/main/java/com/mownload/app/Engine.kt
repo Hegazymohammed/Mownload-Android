@@ -3,6 +3,7 @@ package com.mownload.app
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -25,6 +26,8 @@ data class MediaInfo(
     val subLangs: List<String> = emptyList(),   // languages with real (uploaded) subtitles
     val autoSubs: Boolean = false,              // auto-generated captions exist
     val sizes: Map<String, Long> = emptyMap(),  // quality choice -> estimated download size in bytes
+    val infoJson: String? = null,               // saved yt-dlp info file: the download reuses it (no second lookup)
+    val fetchedAt: Long = 0,
 )
 
 /** Thin wrapper around yt-dlp (same logic as the desktop app's engine.py). */
@@ -32,8 +35,57 @@ object Engine {
     lateinit var appContext: android.content.Context
     private fun str(id: Int) = appContext.getString(id)
 
+    // ------------------------------------------------------------ speed: remember recent links
+
+    /** Recently read links stay ready for 10 minutes, so opening the same video again is instant. */
+    const val CACHE_MS = 10 * 60_000L
+    /** A saved info file is reused for the download for 2 hours (YouTube's stream links expire later than that). */
+    const val INFO_JSON_MS = 2 * 60 * 60_000L
+
+    private val cache = LinkedHashMap<String, MediaInfo>()
+
+    fun cached(url: String, now: Long = System.currentTimeMillis()): MediaInfo? = synchronized(cache) {
+        cache[url]?.takeIf { now - it.fetchedAt < CACHE_MS }
+    }
+
+    fun remember(url: String, info: MediaInfo) = synchronized(cache) {
+        cache.remove(url); cache[url] = info
+        while (cache.size > 30) cache.remove(cache.keys.first())   // keep the 30 most recent
+    }
+
+    /** May the download reuse the saved info instead of reading the link again? */
+    fun canReuseInfo(infoJson: String?, fetchedAt: Long, now: Long = System.currentTimeMillis()) =
+        infoJson != null && now - fetchedAt in 0 until INFO_JSON_MS
+
+    /** YouTube video id from any YouTube link (watch, youtu.be, shorts, embed), or null. */
+    fun youtubeId(url: String): String? =
+        Regex("(?:youtube\\.com/(?:watch\\?(?:.*&)?v=|shorts/|embed/|live/)|youtu\\.be/)([A-Za-z0-9_-]{11})").find(url)?.groupValues?.get(1)
+
+    /** Instant thumbnail for YouTube links, shown while the details are still loading. */
+    fun quickThumbnail(url: String): String? = youtubeId(url)?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
+
+    private val inFlight = mutableMapOf<String, kotlinx.coroutines.Deferred<MediaInfo>>()
+
+    /**
+     * Reads a link (instantly if it was read in the last 10 minutes). If the same link is already being read
+     * (e.g. the browser prefetch is still running when you tap Download), this waits for that lookup
+     * instead of starting a second one.
+     */
+    suspend fun fetchInfo(url: String, useCache: Boolean = true): MediaInfo {
+        if (useCache) cached(url)?.let { return it }
+        val job = synchronized(inFlight) {
+            inFlight.getOrPut(url) {
+                MownloadApp.appScope.async(Dispatchers.IO) {
+                    try { fetchInfoNow(url).also { remember(url, it) } }
+                    finally { synchronized(inFlight) { inFlight.remove(url) } }
+                }
+            }
+        }
+        return job.await()
+    }
+
     /** Reads a link: a single video (with its qualities) or a playlist (fast "flat" listing). */
-    suspend fun fetchInfo(url: String): MediaInfo = withContext(Dispatchers.IO) {
+    private suspend fun fetchInfoNow(url: String): MediaInfo = withContext(Dispatchers.IO) {
         MownloadApp.engineReady.await()
         val req = YoutubeDLRequest(url).apply {
             addOption("--flat-playlist")
@@ -71,7 +123,8 @@ object Engine {
                 (0 until a.length()).asSequence().mapNotNull { a.optJSONObject(it)?.let(::bestThumb) }.firstOrNull()
             }
             return@withContext MediaInfo("playlist", j.optString("title", "Playlist"),
-                j.optString("uploader", j.optString("channel", "")), thumb, null, emptyList(), entries, url, site)
+                j.optString("uploader", j.optString("channel", "")), thumb, null, emptyList(), entries, url, site,
+                fetchedAt = System.currentTimeMillis())
         }
 
         val heights = mutableSetOf<Int>()
@@ -88,7 +141,18 @@ object Engine {
         val base = MediaInfo("video", j.optString("title", url), j.optString("uploader", j.optString("channel", "")),
             bestThumb(j), duration, heights.sortedDescending(),
             emptyList(), j.optString("webpage_url", url), site, subs.sorted(), auto)
-        base.copy(sizes = estimateSizes(j, base, duration))
+        // save the full details so the download can start without asking the website again
+        val infoFile = try {
+            File(appContext.cacheDir, "info").apply { mkdirs() }
+                .resolve(Integer.toHexString(url.hashCode()) + "_" + System.currentTimeMillis() + ".json")
+                .apply { writeText(out) }.absolutePath
+        } catch (e: Exception) { null }
+        base.copy(sizes = estimateSizes(j, base, duration), infoJson = infoFile, fetchedAt = System.currentTimeMillis())
+    }
+
+    /** Deletes saved info files older than [INFO_JSON_MS] (they can't be reused any more). */
+    fun cleanOldInfoFiles(now: Long = System.currentTimeMillis()) {
+        File(appContext.cacheDir, "info").listFiles()?.filter { now - it.lastModified() > INFO_JSON_MS }?.forEach { it.delete() }
     }
 
     /**
@@ -151,8 +215,11 @@ object Engine {
      * [subMode] = "off" | "file" (separate .srt) | "embed" (inside the video), [subLangs] = e.g. "ar,en"
      */
     fun buildRequest(url: String, quality: String, workDir: File, prefix: String,
-                     subMode: String = "off", subLangs: String = "en", fast: Boolean = true): YoutubeDLRequest {
-        val req = YoutubeDLRequest(url)
+                     subMode: String = "off", subLangs: String = "en", fast: Boolean = true,
+                     infoJson: String? = null): YoutubeDLRequest {
+        // speed: with a saved info file yt-dlp skips reading the website again and starts downloading at once
+        val req = if (infoJson != null) YoutubeDLRequest(emptyList<String>()).apply { addOption("--load-info-json", infoJson) }
+                  else YoutubeDLRequest(url)
         req.addOption("-o", File(workDir, "$prefix%(title).150B.%(ext)s").absolutePath)
         req.addOption("--no-playlist")
         req.addOption("--no-mtime")

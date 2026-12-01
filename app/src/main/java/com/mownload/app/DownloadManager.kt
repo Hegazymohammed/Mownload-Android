@@ -69,8 +69,9 @@ object DownloadManager {
     private lateinit var appContext: Context
     private val _tasks = MutableStateFlow<List<Task>>(emptyList())
     val tasks: StateFlow<List<Task>> = _tasks
-    private val jobs = mutableMapOf<String, Job>()
-    private val stopReason = mutableMapOf<String, TaskState>()   // why a process was killed (PAUSED / CANCELLED)
+    // touched from several download threads at once -> thread-safe maps
+    private val jobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
+    private val stopReason = java.util.concurrent.ConcurrentHashMap<String, TaskState>()   // why a process was killed (PAUSED / CANCELLED)
     private var seq = 0L
     private val lock = Any()
 
@@ -200,7 +201,8 @@ object DownloadManager {
                 val callback: (Float, Long, String) -> Unit = { progress, eta, line ->
                     if (Engine.isPostProcessing(line)) {
                         set(task.id) { it.copy(state = TaskState.PROCESSING, progress = 100f, message = s(R.string.st_processing)) }
-                    } else if (progress >= 0) {
+                    } else if (progress >= 0 &&
+                        progressThrottle.shouldEmit(task.id, System.currentTimeMillis(), force = progress >= 100f)) {
                         set(task.id) {
                             if (it.state != TaskState.RUNNING) it else it.copy(
                                 progress = progress, eta = eta, message = "",
@@ -258,6 +260,7 @@ object DownloadManager {
                 }
             } finally {
                 jobs.remove(task.id)
+                progressThrottle.forget(task.id)
                 save()
                 pump()
             }
@@ -287,7 +290,17 @@ object DownloadManager {
     private fun find(id: String) = _tasks.value.firstOrNull { it.id == id }
     private fun set(id: String, f: (Task) -> Task) = _tasks.update { list -> list.map { if (it.id == id) f(it) else it } }
 
-    private fun save() {
+    /** Fix #4: at most 2 progress updates per second per download (finish always passes). */
+    private val progressThrottle = ProgressThrottle(500)
+
+    /** Fix #5: the queue file is written at most once a second, not on every change. */
+    private val saver by lazy { DebouncedSaver(MownloadApp.appScope, 1000) { writeNow() } }
+    private fun save() = saver.request()
+
+    /** Writes pending changes right away (called when the app goes to the background). */
+    fun flush() = saver.flush()
+
+    private fun writeNow() {
         try {
             val arr = JSONArray()
             _tasks.value.take(300).forEach { t ->

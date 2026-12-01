@@ -61,7 +61,12 @@ object History {
         return ok
     }
 
-    private fun save() {
+    /** Fix #5: written at most once a second instead of on every change. */
+    private val saver by lazy { DebouncedSaver(MownloadApp.appScope, 1000) { writeNow() } }
+    private fun save() = saver.request()
+    fun flush() = saver.flush()
+
+    private fun writeNow() {
         try {
             val arr = JSONArray()
             _items.value.take(2000).forEach { h ->

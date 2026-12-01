@@ -25,6 +25,10 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) Vault.setUnlocked(false)
+        // fix #5: changes are saved in batches; write anything pending now, in case Android closes the app
+        Thread {
+            DownloadManager.flush(); History.flush(); com.mownload.app.diag.EventLog.flush()
+        }.start()
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -63,10 +63,14 @@ object EventLog {
     fun log(kind: String, detail: String, ms: Long = -1) {
         ring.add(DiagEvent(System.currentTimeMillis(), kind, detail, ms))
         Log.i(MownloadApp.TAG, "[$kind] $detail" + if (ms >= 0) " (${ms} ms)" else "")
-        val snap = ring.snapshot()
-        _events.value = snap
-        try { file?.writeText(RingLog.toJson(snap)) } catch (_: Exception) {}
+        _events.value = ring.snapshot()
+        saver.request()   // fix #5: written at most every 2 s, not on every event
     }
+
+    private val saver by lazy {
+        com.mownload.app.DebouncedSaver(MownloadApp.appScope, 2000) { file?.writeText(RingLog.toJson(ring.snapshot())) }
+    }
+    fun flush() = saver.flush()
 
     fun clear() { ring.clear(); _events.value = emptyList(); try { file?.delete() } catch (_: Exception) {} }
 

@@ -12,6 +12,18 @@
 </p>
 
 ## Features
+
+**New in 1.3**
+- **Built-in player:** videos with picture-in-picture and 0.5–2× speed; music keeps playing with the screen off (notification and lock-screen controls); sleep timer
+- **🎵 Music tab:** your MP3s with cover art, Play all and Shuffle
+- **🔒 Private vault:** hide videos from the gallery, unlocked with your fingerprint, face or screen lock
+- **📊 Storage manager:** space used, biggest files, duplicate finder
+- **🌙 Night downloads:** downloads wait for the hours you choose (when data is cheaper)
+- **💻 Send to PC over Wi-Fi:** scan a QR code with your computer and download your files in any browser. Nothing to install
+- **🧒 Kids-safe mode:** blocks adult sites, turns on YouTube Restricted Mode and Google SafeSearch, hides the vault, and needs a parent PIN to change
+- **Tablets, foldables, Chromebooks and Android TV:** side navigation on large screens, TV launcher support
+
+**Everything else**
 - **English and العربية** (full right-to-left layout). Follows the phone's language, or switch in Settings
 - **See the size before you download:** every quality shows its file size ("720p · 48 MB")
 - **📶 Wi-Fi only** option to save mobile data. Downloads start automatically when Wi-Fi connects

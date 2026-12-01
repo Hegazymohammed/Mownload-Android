@@ -202,6 +202,29 @@
     <string name="schedule_to">إلى</string>
     <string name="waiting_schedule">مجدول في %1$s</string>
 
+    <!-- send to PC (phase 3) -->
+    <string name="send_to_pc">💻 إرسال إلى الكمبيوتر</string>
+    <string name="send_title">أرسل الملفات إلى الكمبيوتر</string>
+    <string name="send_steps">1. وصّل الكمبيوتر بشبكة Wi-Fi نفسها.\n2. امسح رمز QR به، أو اكتب العنوان في متصفحه.\n3. اضغط على أي ملف لتنزيله.</string>
+    <string name="send_no_wifi">وصّل هاتفك بشبكة Wi-Fi أولًا (أو شغّل نقطة الاتصال ووصّل الكمبيوتر بها).</string>
+    <string name="send_running">تتم مشاركة %1$d ملف. أبقِ هذه الشاشة مفتوحة.</string>
+    <string name="send_stop">إيقاف المشاركة</string>
+    <string name="web_title">Mownload: ملفات من هاتفك</string>
+
+    <!-- kids-safe mode -->
+    <string name="set_family">العائلة</string>
+    <string name="kids_mode">🧒 وضع الأطفال الآمن</string>
+    <string name="kids_hint">يحجب المواقع الإباحية، ويفعّل الوضع المقيّد في يوتيوب والبحث الآمن في Google، ويخفي الخزنة. يلزم رمز PIN الخاص بالوالدين لتغيير الإعدادات أو إيقافه.</string>
+    <string name="kids_set_pin">اختر رمز PIN من 4 أرقام للوالدين</string>
+    <string name="kids_confirm_pin">أدخل الرمز مرة أخرى</string>
+    <string name="kids_enter_pin">أدخل رمز PIN الخاص بالوالدين</string>
+    <string name="kids_wrong_pin">رمز PIN غير صحيح</string>
+    <string name="kids_pin_mismatch">الرمزان غير متطابقين</string>
+    <string name="kids_blocked">هذا الموقع محجوب في وضع الأطفال الآمن.</string>
+    <string name="kids_settings_locked">الإعدادات مقفلة بوضع الأطفال الآمن.</string>
+    <string name="unlock">فتح</string>
+    <string name="ok">موافق</string>
+
     <!-- errors -->
     <string name="err_unsupported">لم يتم العثور على فيديو في هذه الصفحة (أو أن الموقع غير مدعوم).</string>
     <string name="err_network">مشكلة في الشبكة. تحقّق من اتصالك بالإنترنت وحاول مرة أخرى.</string>

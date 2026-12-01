@@ -202,6 +202,29 @@
     <string name="schedule_to">To</string>
     <string name="waiting_schedule">Scheduled for %1$s</string>
 
+    <!-- send to PC (phase 3) -->
+    <string name="send_to_pc">💻 Send to PC</string>
+    <string name="send_title">Send to your computer</string>
+    <string name="send_steps">1. Connect your computer to the same Wi-Fi.\n2. Scan the QR code with it, or type the address in its browser.\n3. Click a file to download it.</string>
+    <string name="send_no_wifi">Connect your phone to Wi-Fi first (or turn on its hotspot and connect the computer to it).</string>
+    <string name="send_running">Sharing %1$d files. Keep this screen open.</string>
+    <string name="send_stop">Stop sharing</string>
+    <string name="web_title">Mownload: files from your phone</string>
+
+    <!-- kids-safe mode -->
+    <string name="set_family">Family</string>
+    <string name="kids_mode">🧒 Kids-safe mode</string>
+    <string name="kids_hint">Blocks adult websites, turns on YouTube Restricted Mode and Google SafeSearch, and hides the vault. A parent PIN is needed to change settings or turn it off.</string>
+    <string name="kids_set_pin">Choose a 4-digit parent PIN</string>
+    <string name="kids_confirm_pin">Enter the PIN again</string>
+    <string name="kids_enter_pin">Enter the parent PIN</string>
+    <string name="kids_wrong_pin">Wrong PIN</string>
+    <string name="kids_pin_mismatch">The PINs don\'t match</string>
+    <string name="kids_blocked">This website is blocked by Kids-safe mode.</string>
+    <string name="kids_settings_locked">Settings are locked by Kids-safe mode.</string>
+    <string name="unlock">Unlock</string>
+    <string name="ok">OK</string>
+
     <!-- errors -->
     <string name="err_unsupported">No video found on this page (or this website isn\'t supported).</string>
     <string name="err_network">Network problem. Check your internet connection and try again.</string>

@@ -58,6 +58,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.mownload.app.KidsFilter
+import com.mownload.app.KidsMode
 import com.mownload.app.R
 
 const val HOME_URL = "https://m.youtube.com/"
@@ -125,6 +127,10 @@ fun cleanLink(url: String): String {
     return url
 }
 
+private fun blockedPage(context: Context) =
+    "<html><body style='font-family:sans-serif;text-align:center;padding-top:30%'><div style='font-size:64px'>🧒🔒</div><p>" +
+        context.getString(R.string.kids_blocked) + "</p></body></html>"
+
 @SuppressLint("SetJavaScriptEnabled")
 fun createWebView(context: Context, state: BrowserState): WebView = WebView(context).apply {
     settings.javaScriptEnabled = true
@@ -136,9 +142,20 @@ fun createWebView(context: Context, state: BrowserState): WebView = WebView(cont
     webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val scheme = request.url.scheme.orEmpty()
-            return scheme != "http" && scheme != "https"   // ignore intent:// / app links, stay in the browser
+            if (scheme != "http" && scheme != "https") return true   // ignore intent:// / app links, stay in the browser
+            val url = request.url.toString()
+            if (KidsMode.enabled) {
+                if (KidsFilter.isBlocked(url)) { view.loadData(blockedPage(context), "text/html; charset=utf-8", "utf-8"); return true }
+                val safe = KidsFilter.withSafeSearch(url)
+                if (safe != url) { view.loadUrl(safe); return true }
+            }
+            return false
         }
-        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { state.url = url }
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            state.url = url
+            if (KidsMode.enabled) CookieManager.getInstance()
+                .setCookie("https://www.youtube.com", KidsFilter.YOUTUBE_RESTRICTED_COOKIE + "; domain=.youtube.com; path=/")
+        }
         // YouTube is a single-page app: this fires when you open a video without a full page load
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
             state.url = url; state.canGoBack = view.canGoBack()
@@ -155,7 +172,15 @@ fun BrowseTab(state: BrowserState, active: Boolean, onDownload: (String) -> Unit
     val focus = LocalFocusManager.current
     var text by remember { mutableStateOf("") }
     val web = state.webView
-    fun open(url: String) { state.showHome = false; web?.loadUrl(url) }
+    fun open(url: String) {
+        state.showHome = false
+        val ctx = web?.context ?: return
+        when {
+            KidsMode.enabled && KidsFilter.isBlocked(url) -> web.loadData(blockedPage(ctx), "text/html; charset=utf-8", "utf-8")
+            KidsMode.enabled -> web.loadUrl(KidsFilter.withSafeSearch(url))
+            else -> web.loadUrl(url)
+        }
+    }
 
     // back button: inside the browser first, then back to the start page
     BackHandler(enabled = active && !state.showHome) {
@@ -224,7 +249,9 @@ private fun StartPage(onOpen: (String) -> Unit) {
         Text(stringResource(R.string.browse_title), fontWeight = FontWeight.Bold, fontSize = 20.sp)
         Text(stringResource(R.string.browse_tip), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         Spacer(Modifier.height(16.dp))
-        SITES.chunked(3).forEach { row ->
+        // Kids-safe mode hides sites with lots of adult content
+        val sites = if (KidsMode.enabled) SITES.filter { it.name != "X" && it.name != "Reddit" } else SITES
+        sites.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 row.forEach { site ->
                     Column(

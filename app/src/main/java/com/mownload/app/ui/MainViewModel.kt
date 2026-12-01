@@ -35,6 +35,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun search() {
         val u = url.trim().let { if (it.isNotEmpty() && !it.startsWith("http")) "https://$it" else it }
         if (u.isEmpty() || loading) return
+        if (com.mownload.app.KidsMode.enabled && com.mownload.app.KidsFilter.isBlocked(u)) {
+            error = getApplication<Application>().getString(R.string.kids_blocked); info = null
+            return
+        }
         prefs.edit().putString("last_url", u).apply()
         loading = true; error = null; info = null
         viewModelScope.launch {

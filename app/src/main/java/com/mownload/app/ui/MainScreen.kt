@@ -65,6 +65,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -155,6 +157,9 @@ fun MownloadTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = scheme, content = content)
 }
 
+/** Tablets, unfolded foldables, Chromebooks and TVs (≥ 600 dp wide) get a side navigation rail. Unit-tested. */
+fun isWideScreen(widthDp: Int) = widthDp >= 600
+
 /** Shown quality names: "Best" and "Audio only (MP3)" are translated, heights stay as they are. */
 @Composable
 fun qualityLabel(q: String) = when {
@@ -179,6 +184,7 @@ fun MainScreen(vm: MainViewModel) {
     val snackbar = remember { SnackbarHostState() }
     val tasks by DownloadManager.tasks.collectAsState()
     val active = tasks.count { it.isActive || it.state == TaskState.QUEUED }
+    val wide = isWideScreen(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp)
 
     // ---- "Link copied" detection when the app comes to the front
     val clipboard = LocalClipboardManager.current
@@ -204,28 +210,27 @@ fun MainScreen(vm: MainViewModel) {
         bottomBar = {
             Column {
                 MiniPlayer()
-                NavigationBar {
-                    NavigationBarItem(selected = tab == 0, onClick = { tab = 0 },
-                        icon = { Icon(Icons.Default.PlayArrow, null) }, label = { Text(stringResource(R.string.tab_browse)) })
-                    NavigationBarItem(selected = tab == 1, onClick = { tab = 1 },
-                        icon = { Icon(Icons.Default.Home, null) },
-                        label = {
-                            Text(if (active > 0) stringResource(R.string.tab_download_count, active)
-                            else stringResource(R.string.tab_download), maxLines = 1)
-                        })
-                    NavigationBarItem(selected = tab == 2, onClick = { tab = 2 },
-                        icon = { Text("♪", fontSize = 20.sp) }, label = { Text(stringResource(R.string.tab_music)) })
-                    NavigationBarItem(selected = tab == 3, onClick = { tab = 3 },
-                        icon = { Icon(Icons.Default.List, null) }, label = { Text(stringResource(R.string.tab_history)) })
-                    NavigationBarItem(selected = tab == 4, onClick = { tab = 4 },
-                        icon = { Icon(Icons.Default.Settings, null) }, label = { Text(stringResource(R.string.tab_settings)) })
+                // phones: tabs at the bottom; tablets / foldables / TV: tabs in a side rail (see below)
+                if (!wide) NavigationBar {
+                    (0..4).forEach { i ->
+                        NavigationBarItem(selected = tab == i, onClick = { tab = i },
+                            icon = { TabIcon(i) }, label = { Text(tabLabel(i, active), maxLines = 1) })
+                    }
                 }
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
+        Row(Modifier.fillMaxSize().padding(pad).imePadding()) {
+        if (wide) NavigationRail {
+            Spacer(Modifier.height(8.dp))
+            (0..4).forEach { i ->
+                NavigationRailItem(selected = tab == i, onClick = { tab = i },
+                    icon = { TabIcon(i) }, label = { Text(tabLabel(i, active), maxLines = 1) })
+            }
+        }
+        Column(Modifier.weight(1f).fillMaxSize()) {
             UpdateBanner()
             clipLink?.let { link ->
                 ClipboardBanner(link,
@@ -248,7 +253,26 @@ fun MainScreen(vm: MainViewModel) {
                 if (tab != 0) DisposableEffect(Unit) { browser.webView?.onPause(); onDispose { } }
             }
         }
+        }
     }
+}
+
+@Composable
+private fun TabIcon(i: Int) = when (i) {
+    0 -> Icon(Icons.Default.PlayArrow, null)
+    1 -> Icon(Icons.Default.Home, null)
+    2 -> Text("♪", fontSize = 20.sp)
+    3 -> Icon(Icons.Default.List, null)
+    else -> Icon(Icons.Default.Settings, null)
+}
+
+@Composable
+private fun tabLabel(i: Int, active: Int): String = when (i) {
+    0 -> stringResource(R.string.tab_browse)
+    1 -> if (active > 0) stringResource(R.string.tab_download_count, active) else stringResource(R.string.tab_download)
+    2 -> stringResource(R.string.tab_music)
+    3 -> stringResource(R.string.tab_history)
+    else -> stringResource(R.string.tab_settings)
 }
 
 @Composable
@@ -615,10 +639,11 @@ private fun TaskCard(t: Task, waitingWifi: Boolean, nightStart: Int?) {
 
 @Composable
 private fun HistoryTab() {
-    var screen by rememberSaveable { mutableStateOf("list") }   // "list" | "vault" | "storage"
+    var screen by rememberSaveable { mutableStateOf("list") }   // "list" | "vault" | "storage" | "send"
     when (screen) {
-        "vault" -> { VaultScreen { screen = "list" }; return }
+        "vault" -> if (!com.mownload.app.KidsMode.enabled) { VaultScreen { screen = "list" }; return }
         "storage" -> { StorageScreen { screen = "list" }; return }
+        "send" -> { SendToPcScreen { screen = "list" }; return }
     }
     val items by History.items.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
@@ -633,9 +658,17 @@ private fun HistoryTab() {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 6.dp)) {
-                OutlinedButton(onClick = { screen = "vault" }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.vault)) }
-                OutlinedButton(onClick = { screen = "storage" }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.storage)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+                // the vault is hidden in Kids-safe mode
+                if (!com.mownload.app.KidsMode.enabled) OutlinedButton(onClick = { screen = "vault" }, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.vault), maxLines = 1, fontSize = 13.sp)
+                }
+                OutlinedButton(onClick = { screen = "storage" }, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.storage), maxLines = 1, fontSize = 13.sp)
+                }
+                OutlinedButton(onClick = { screen = "send" }, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.send_to_pc), maxLines = 1, fontSize = 13.sp)
+                }
             }
             OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
                 modifier = Modifier.fillMaxWidth(), placeholder = { Text(stringResource(R.string.history_search)) },
@@ -669,7 +702,7 @@ private fun HistoryTab() {
                                     onClick = { menu = false; openFile(ctx, Uri.parse(h.uri)) })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.share)) },
                                     onClick = { menu = false; shareFile(ctx, Uri.parse(h.uri)) })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.move_to_vault)) }, onClick = {
+                                if (!com.mownload.app.KidsMode.enabled) DropdownMenuItem(text = { Text(stringResource(R.string.move_to_vault)) }, onClick = {
                                     menu = false
                                     scope.launch {
                                         if (com.mownload.app.Vault.moveIn(ctx, h)) Toast.makeText(ctx, movedMsg, Toast.LENGTH_SHORT).show()
@@ -723,7 +756,24 @@ private fun HistoryTab() {
 
 @Composable
 private fun SettingsTab() {
+    // Kids-safe mode: Settings need the parent PIN
+    if (com.mownload.app.KidsMode.enabled && !com.mownload.app.KidsMode.settingsUnlocked) {
+        var ask by remember { mutableStateOf(false) }
+        Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center) {
+            Text("🧒🔒", fontSize = 48.sp)
+            Text(stringResource(R.string.kids_settings_locked), modifier = Modifier.padding(16.dp))
+            Button(onClick = { ask = true }, colors = ButtonDefaults.buttonColors(containerColor = Coral)) {
+                Text(stringResource(R.string.unlock))
+            }
+        }
+        if (ask) PinDialog(stringResource(R.string.kids_enter_pin), confirm = false, onDismiss = { ask = false }) { pin ->
+            com.mownload.app.KidsMode.checkPin(pin).also { if (it) { com.mownload.app.KidsMode.settingsUnlocked = true; ask = false } }
+        }
+        return
+    }
     val ctx = LocalContext.current
+    var pinDialog by remember { mutableStateOf<String?>(null) }   // "enable" | "disable"
     val scope = rememberCoroutineScope()
     var atOnce by remember { mutableIntStateOf(DownloadManager.atOnce) }
     var subLangs by remember { mutableStateOf(Settings.subLangs) }
@@ -810,6 +860,13 @@ private fun SettingsTab() {
             }
         }
 
+        item { Section(stringResource(R.string.set_family)) }
+        item {
+            SwitchRow(stringResource(R.string.kids_mode), stringResource(R.string.kids_hint), com.mownload.app.KidsMode.enabled) {
+                pinDialog = if (it) "enable" else "disable"
+            }
+        }
+
         item { Section(stringResource(R.string.set_subtitles)) }
         item {
             listOf("off" to stringResource(R.string.sub_off), "file" to stringResource(R.string.sub_file),
@@ -842,6 +899,15 @@ private fun SettingsTab() {
                     else -> ""
                 }, color = muted, fontSize = 12.sp)
             }
+        }
+    }
+
+    when (pinDialog) {
+        "enable" -> PinDialog(stringResource(R.string.kids_set_pin), confirm = true, onDismiss = { pinDialog = null }) { pin ->
+            com.mownload.app.KidsMode.enable(pin); pinDialog = null; true
+        }
+        "disable" -> PinDialog(stringResource(R.string.kids_enter_pin), confirm = false, onDismiss = { pinDialog = null }) { pin ->
+            com.mownload.app.KidsMode.disable(pin).also { if (it) pinDialog = null }
         }
     }
 }

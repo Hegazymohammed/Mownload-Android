@@ -101,6 +101,6 @@ dependencies {
 
     // Unit tests
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")   // real org.json (Android's is only a stub in JVM tests)
+    testImplementation("org.json:json:20260814")   // real org.json (Android's is only a stub in JVM tests)
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")   // virtual time for DebouncedSaver tests
 }

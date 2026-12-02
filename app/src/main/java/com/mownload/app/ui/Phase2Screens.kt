@@ -211,6 +211,10 @@ fun VaultScreen(onClose: () -> Unit) {
         prompt.authenticate(info)
     }
     LaunchedEffect(Unit) { if (!unlocked && canAuth) unlock() }
+    // security fix #4: no screenshots / Recent-apps preview of the vault
+    com.mownload.app.player.SecureWindow(true)
+    val privateVideo = stringResource(R.string.vault_private_video)
+    val privateAudio = stringResource(R.string.vault_private_audio)
 
     Column(Modifier.fillMaxSize().padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -237,8 +241,13 @@ fun VaultScreen(onClose: () -> Unit) {
                                     scope.launch { if (Vault.moveOut(ctx, v)) Toast.makeText(ctx, movedOut, Toast.LENGTH_SHORT).show() }
                                 }) { Text(stringResource(R.string.move_out)) }
                                 if (MediaKinds.isPlayable(v.fileName)) Button(onClick = {
-                                    Playback.play(ctx, listOf(PlayItem(Uri.fromFile(Vault.fileOf(v)).toString(), v.title,
-                                        MediaKinds.isVideo(v.fileName))))
+                                    scope.launch {
+                                        // decrypted to a private temp file; shown everywhere as "Private video"
+                                        val f = Vault.fileForPlayback(v)
+                                        val video = MediaKinds.isVideo(v.fileName)
+                                        Playback.play(ctx, listOf(PlayItem(Uri.fromFile(f).toString(),
+                                            if (video) privateVideo else privateAudio, video, isPrivate = true)))
+                                    }
                                 }, colors = ButtonDefaults.buttonColors(containerColor = Coral)) { Text(stringResource(R.string.play)) }
                             }
                         }

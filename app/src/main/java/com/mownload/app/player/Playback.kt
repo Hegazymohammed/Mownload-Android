@@ -20,10 +20,26 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-data class PlayItem(val uri: String, val title: String, val isVideo: Boolean)
+/** [isPrivate] = from the vault: neutral title everywhere, no screenshots (security fix #4). */
+/**
+ * Blocks screenshots, screen recording and the Recent-apps preview while [secure] is true
+ * (used for the vault and for vault playback — security fix #4).
+ */
+@androidx.compose.runtime.Composable
+fun SecureWindow(secure: Boolean) {
+    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity ?: return
+    androidx.compose.runtime.DisposableEffect(secure) {
+        val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        if (secure) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
+        onDispose { if (secure) activity.window.clearFlags(flag) }
+    }
+}
+
+data class PlayItem(val uri: String, val title: String, val isVideo: Boolean, val isPrivate: Boolean = false)
 
 /** What the mini player / player screen shows. */
-data class NowPlaying(val title: String, val isVideo: Boolean, val isPlaying: Boolean, val hasMedia: Boolean)
+data class NowPlaying(val title: String, val isVideo: Boolean, val isPlaying: Boolean, val hasMedia: Boolean,
+                      val isPrivate: Boolean = false)
 
 /** App-wide access to the player running in [PlaybackService]. */
 object Playback {
@@ -59,7 +75,7 @@ object Playback {
     private fun update(p: Player) {
         val md = p.mediaMetadata
         _now.value = NowPlaying(md.title?.toString().orEmpty(), md.extras?.getBoolean("video") == true,
-            p.isPlaying, p.mediaItemCount > 0)
+            p.isPlaying, p.mediaItemCount > 0, md.extras?.getBoolean("private") == true)
     }
 
     /** Plays a list (e.g. all your music) starting at [start]; videos also open the full-screen player. */
@@ -93,7 +109,9 @@ object Playback {
 
     private fun PlayItem.toMediaItem(): MediaItem = MediaItem.Builder()
         .setUri(Uri.parse(uri))
-        .setMediaId(uri)
-        .setMediaMetadata(MediaMetadata.Builder().setTitle(title).setExtras(bundleOf("video" to isVideo)).build())
+        // private items: don't expose the file path to the notification / lock screen / Bluetooth
+        .setMediaId(if (isPrivate) "private-" + uri.hashCode().toUInt() else uri)
+        .setMediaMetadata(MediaMetadata.Builder().setTitle(title)
+            .setExtras(bundleOf("video" to isVideo, "private" to isPrivate)).build())
         .build()
 }

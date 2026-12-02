@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,20 +72,25 @@ fun SendToPcScreen(onClose: () -> Unit) {
     val title = stringResource(R.string.web_title)
     val dl = stringResource(R.string.tab_download)
     val rtl = LocalConfiguration.current.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL
-    val ip = remember { ShareServer.wifiAddress(ctx) }
+    // only a private Wi-Fi / hotspot address, never mobile data (security fix #1)
+    val ip = remember { ShareServer.lanAddress(ctx) }
+    val openWifi = remember { ShareServer.isOpenWifi(ctx) }
     var url by remember { mutableStateOf<String?>(null) }
 
-    // the server runs only while this screen is open
+    // the server runs only while this screen is open, and closes itself after 10 minutes
     DisposableEffect(ip) {
         var server: ShareServer? = null
         if (ip != null) {
             server = ShareServer(ctx, { History.items.value }) { list ->
                 ShareHttp.indexHtml(list, server!!.token, title, dl, rtl) { Formatter.formatShortFileSize(ctx, it) }
             }
-            val port = server.start()
-            url = "http://$ip:$port/${server.token}/"
+            val port = server.start(ip)
+            url = "http://${ip.hostAddress}:$port/${server.token}/"
         }
         onDispose { server?.stop() }
+    }
+    LaunchedEffect(url) {
+        if (url != null) { kotlinx.coroutines.delay(10 * 60_000L); onClose() }
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -98,6 +104,10 @@ fun SendToPcScreen(onClose: () -> Unit) {
             Text(stringResource(R.string.send_no_wifi), color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             Text(stringResource(R.string.send_steps), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (openWifi) Text("⚠ " + stringResource(R.string.send_open_wifi), color = Coral, fontSize = 13.sp,
+                modifier = Modifier.padding(top = 8.dp))
+            Text(stringResource(R.string.send_security_note), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(16.dp))
             val qr = remember(url) { qrBitmap(url!!) }
             Image(qr.asImageBitmap(), null, Modifier.size(260.dp).clip(RoundedCornerShape(16.dp)).background(Color.White).padding(8.dp))
@@ -116,14 +126,16 @@ fun SendToPcScreen(onClose: () -> Unit) {
 // ====================================================================== PIN dialog (Kids-safe mode)
 
 /**
- * Asks for a 4-digit PIN. [confirm] = ask twice (when creating one). [onDone] returns false if the PIN is rejected.
+ * Asks for a 4-digit PIN. [confirm] = ask twice (when creating one).
+ * [onDone] says if the PIN was accepted, wrong, or locked out after too many wrong tries (security fix #9).
  */
 @Composable
-fun PinDialog(title: String, confirm: Boolean, onDismiss: () -> Unit, onDone: (String) -> Boolean) {
+fun PinDialog(title: String, confirm: Boolean, onDismiss: () -> Unit, onDone: (String) -> com.mownload.app.PinResult) {
     var pin by remember { mutableStateOf("") }
     var first by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val wrong = stringResource(R.string.kids_wrong_pin)
+    val lockedTpl = stringResource(R.string.kids_locked_out, 999_999)
     val mismatch = stringResource(R.string.kids_pin_mismatch)
     val again = stringResource(R.string.kids_confirm_pin)
     AlertDialog(
@@ -144,7 +156,11 @@ fun PinDialog(title: String, confirm: Boolean, onDismiss: () -> Unit, onDone: (S
                 when {
                     confirm && first == null -> { first = pin; pin = ""; error = null }
                     confirm && first != pin -> { first = null; pin = ""; error = mismatch }
-                    !onDone(pin) -> { pin = ""; error = wrong }
+                    else -> when (val r = onDone(pin)) {
+                        com.mownload.app.PinResult.Ok -> {}
+                        com.mownload.app.PinResult.Wrong -> { pin = ""; error = wrong }
+                        is com.mownload.app.PinResult.LockedOut -> { pin = ""; error = lockedTpl.replace("999999", r.seconds.toString()) }
+                    }
                 }
             }) { Text(stringResource(R.string.ok)) }
         },

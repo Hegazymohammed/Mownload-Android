@@ -1,0 +1,12 @@
+# Security fix #17: weekly pull requests when a library or CI action has an update (including security fixes)
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly

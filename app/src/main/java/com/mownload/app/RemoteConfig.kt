@@ -38,7 +38,8 @@ object RemoteConfigParser {
     val ALLOWED_OPTIONS = setOf(
         "--extractor-args", "--retries", "--fragment-retries", "--extractor-retries", "--concurrent-fragments",
         "--http-chunk-size", "--throttled-rate", "--socket-timeout", "--sleep-requests", "--sleep-interval",
-        "--max-sleep-interval", "--force-ipv4", "--force-ipv6", "--geo-bypass", "--no-check-certificates",
+        "--max-sleep-interval", "--force-ipv4", "--force-ipv6", "--geo-bypass",
+        // NOT "--no-check-certificates": it would switch off HTTPS checks and allow man-in-the-middle attacks
     )
 
     private fun safeValue(v: String?) = v == null || (v.length <= 300 && v.none { it == '\n' || it == '\r' || it == '\u0000' })

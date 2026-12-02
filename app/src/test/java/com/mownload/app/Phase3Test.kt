@@ -37,7 +37,7 @@ class ShareHttpTest {
 
     @Test fun tokensAreRandomAndReadable() {
         val a = ShareHttp.newToken(); val b = ShareHttp.newToken()
-        assertEquals(10, a.length)
+        assertEquals(16, a.length)   // 80 bits since the security fixes
         assertNotEquals(a, b)
         assertTrue(a.none { it in "01lo" })   // no easily confused characters
     }

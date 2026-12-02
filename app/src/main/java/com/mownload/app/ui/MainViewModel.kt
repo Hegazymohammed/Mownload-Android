@@ -38,12 +38,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var previewThumb by mutableStateOf<String?>(null)
         private set
 
-    /** [title] = the page title when coming from the browser, so the card can appear instantly. */
-    fun search(title: String? = null) {
+    /**
+     * [title] = the page title when coming from the browser, so the card can appear instantly.
+     * [fromOtherApp] = the link came from another app (Share) or the clipboard, not typed by the user.
+     */
+    fun search(title: String? = null, fromOtherApp: Boolean = false) {
         val u = url.trim().let { if (it.isNotEmpty() && !it.startsWith("http")) "https://$it" else it }
         if (u.isEmpty() || loading) return
         if (com.mownload.app.KidsMode.enabled && com.mownload.app.KidsFilter.isBlocked(u)) {
             error = getApplication<Application>().getString(R.string.kids_blocked); info = null
+            return
+        }
+        // security fix #7: another app must not be able to make Mownload contact your router / NAS / this phone
+        if (fromOtherApp && Engine.isLocalNetworkLink(u)) {
+            error = getApplication<Application>().getString(R.string.blocked_local_link); info = null
             return
         }
         prefs.edit().putString("last_url", u).apply()

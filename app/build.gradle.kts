@@ -97,6 +97,7 @@ dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation("com.google.zxing:core:3.5.3")
+    implementation("androidx.security:security-crypto:1.1.0")   // encrypted vault (key in Android Keystore)
 
     // Unit tests
     testImplementation("junit:junit:4.13.2")

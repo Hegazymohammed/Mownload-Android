@@ -239,7 +239,7 @@ fun MainScreen(vm: MainViewModel) {
                 ClipboardBanner(link,
                     onDownload = {
                         Settings.lastClipboardLink = link; clipLink = null
-                        vm.url = link; vm.search(); tab = 1
+                        vm.url = link; vm.search(fromOtherApp = true); tab = 1   // clipboard = not typed by the user
                     },
                     onDismiss = { Settings.lastClipboardLink = link; clipLink = null })
             }
@@ -660,6 +660,7 @@ private fun HistoryTab() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val movedMsg = stringResource(R.string.moved_to_vault)
+    val moveFailedMsg = stringResource(R.string.vault_move_failed)
     val shown = if (query.isBlank()) items else items.filter {
         it.title.contains(query, true) || it.fileName.contains(query, true) || it.folder.contains(query, true)
     }
@@ -713,7 +714,8 @@ private fun HistoryTab() {
                                 if (!com.mownload.app.KidsMode.enabled) DropdownMenuItem(text = { Text(stringResource(R.string.move_to_vault)) }, onClick = {
                                     menu = false
                                     scope.launch {
-                                        if (com.mownload.app.Vault.moveIn(ctx, h)) Toast.makeText(ctx, movedMsg, Toast.LENGTH_SHORT).show()
+                                        val ok = com.mownload.app.Vault.moveIn(ctx, h)
+                                        Toast.makeText(ctx, if (ok) movedMsg else moveFailedMsg, Toast.LENGTH_SHORT).show()
                                     }
                                 })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.delete)) },
@@ -776,7 +778,9 @@ private fun SettingsTab() {
             }
         }
         if (ask) PinDialog(stringResource(R.string.kids_enter_pin), confirm = false, onDismiss = { ask = false }) { pin ->
-            com.mownload.app.KidsMode.checkPin(pin).also { if (it) { com.mownload.app.KidsMode.settingsUnlocked = true; ask = false } }
+            com.mownload.app.KidsMode.tryPin(pin).also {
+                if (it == com.mownload.app.PinResult.Ok) { com.mownload.app.KidsMode.settingsUnlocked = true; ask = false }
+            }
         }
         return
     }
@@ -917,10 +921,10 @@ private fun SettingsTab() {
 
     when (pinDialog) {
         "enable" -> PinDialog(stringResource(R.string.kids_set_pin), confirm = true, onDismiss = { pinDialog = null }) { pin ->
-            com.mownload.app.KidsMode.enable(pin); pinDialog = null; true
+            com.mownload.app.KidsMode.enable(pin); pinDialog = null; com.mownload.app.PinResult.Ok
         }
         "disable" -> PinDialog(stringResource(R.string.kids_enter_pin), confirm = false, onDismiss = { pinDialog = null }) { pin ->
-            com.mownload.app.KidsMode.disable(pin).also { if (it) pinDialog = null }
+            com.mownload.app.KidsMode.disable(pin).also { if (it == com.mownload.app.PinResult.Ok) pinDialog = null }
         }
     }
 }

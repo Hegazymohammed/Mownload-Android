@@ -43,7 +43,12 @@ class PlayerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Playback.connect(this)
         if (Build.VERSION.SDK_INT >= 31) setPictureInPictureParams(pipParams(auto = true))
-        setContent { MownloadTheme { PlayerScreen(inPip, onPip = { enterPip() }, onClose = { finish() }) } }
+        setContent {
+            // security fix #4: vault videos can't be screenshotted or seen in the Recent apps preview
+            val now by Playback.now.collectAsState()
+            SecureWindow(now.isPrivate)
+            MownloadTheme { PlayerScreen(inPip, onPip = { enterPip() }, onClose = { finish() }) }
+        }
     }
 
     private fun pipParams(auto: Boolean): PictureInPictureParams = PictureInPictureParams.Builder()

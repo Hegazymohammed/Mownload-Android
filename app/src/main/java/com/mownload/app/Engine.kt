@@ -109,6 +109,7 @@ object Engine {
             addOption("--no-warnings")
             if (fastYoutube) addOption("--extractor-args", cfg.youtubeExtractorArgs)
             cfg.extraArgs.forEach { (opt, v) -> if (v == null) addOption(opt) else addOption(opt, v) }
+            addOption("--")   // security fix #15: everything after this is a link, never an option
         }
         val host = Privacy.host(url)
         val started = System.currentTimeMillis()
@@ -301,7 +302,28 @@ object Engine {
             val h = Regex("^(\\d+)p").find(quality)?.groupValues?.get(1)
             req.addOption("-S", if (h != null) "res:$h,vcodec:h264,acodec:aac" else "res,fps,vcodec:h264,acodec:aac")
         }
+        req.addOption("--")   // security fix #15: the link that follows can never be read as an option
         return req
+    }
+
+    /**
+     * Security fix #7: links that point at this phone or the home network (router, NAS, cameras…).
+     * Another app sharing such a link must not make Mownload contact those devices. Pure + unit-tested.
+     */
+    fun isLocalNetworkLink(url: String): Boolean {
+        val host = try { java.net.URI(url.trim()).host?.lowercase()?.trim('[', ']') } catch (_: Exception) { null } ?: return false
+        if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".lan") ||
+            host.endsWith(".home") || host.endsWith(".internal") || !host.contains('.') && !host.contains(':')) return true
+        val v4 = host.split('.').mapNotNull { it.toIntOrNull() }
+        if (v4.size == 4 && host.count { it == '.' } == 3) {
+            val (a, b) = v4
+            return a == 0 || a == 10 || a == 127 || (a == 169 && b == 254) || (a == 172 && b in 16..31) ||
+                (a == 192 && b == 168) || (a == 100 && b in 64..127)
+        }
+        if (host.contains(':')) {   // IPv6
+            return host == "::1" || host == "::" || host.startsWith("fe80") || host.startsWith("fc") || host.startsWith("fd")
+        }
+        return false
     }
 
     // native:  "[download]  12.3% of ~ 45.00MiB at 3.21MiB/s ETA 00:12"

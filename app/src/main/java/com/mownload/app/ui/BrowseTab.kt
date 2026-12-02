@@ -161,6 +161,18 @@ fun createWebView(context: Context, state: BrowserState): WebView = WebView(cont
         // YouTube is a single-page app: this fires when you open a video without a full page load
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
             state.url = url; state.canGoBack = view.canGoBack()
+            // security fix #10: in-page navigation (no page load) is checked too
+            if (KidsMode.enabled && KidsFilter.isBlocked(url)) view.loadData(blockedPage(context), "text/html; charset=utf-8", "utf-8")
+        }
+
+        // security fix #10: EVERY request (frames, scripts, images, videos) is filtered in Kids-safe mode,
+        // not only the page address — so blocked sites can't be embedded or loaded behind the scenes
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
+            if (KidsMode.enabled && KidsFilter.isBlocked(request.url.toString())) {
+                return android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(),
+                    java.io.ByteArrayInputStream(ByteArray(0)))
+            }
+            return null
         }
     }
     webChromeClient = object : WebChromeClient() {

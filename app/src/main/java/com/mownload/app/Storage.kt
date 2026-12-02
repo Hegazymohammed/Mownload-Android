@@ -36,14 +36,26 @@ object Storage {
         return files.map { publishToDownloads(context, it, subFolder) }
     }
 
+    /** "clip.mp4" -> "clip (1).mp4", "clip (2).mp4"… until [exists] says the name is free. Pure + unit-tested. */
+    fun uniqueName(name: String, exists: (String) -> Boolean): String {
+        if (!exists(name)) return name
+        val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+        val base = name.substring(0, dot); val ext = name.substring(dot)
+        var i = 1
+        while (exists("$base ($i)$ext")) i++
+        return "$base ($i)$ext"
+    }
+
     private fun publishToTree(context: Context, treeUri: Uri, f: File, subFolder: String): Published {
         var dir = DocumentFile.fromTreeUri(context, treeUri) ?: error("Folder not available")
         if (subFolder.isNotBlank()) {
             dir = dir.findFile(subFolder)?.takeIf { it.isDirectory } ?: dir.createDirectory(subFolder)
                 ?: error("Can't create folder $subFolder")
         }
-        dir.findFile(f.name)?.delete()   // replace an older copy with the same name
-        val doc = dir.createFile(mimeOf(f), f.name) ?: error("Can't create ${f.name}")
+        // security fix #11: never delete a file that's already there (it may be the user's own) — use "name (1).mp4"
+        val target = dir
+        val name = uniqueName(f.name) { target.findFile(it) != null }
+        val doc = dir.createFile(mimeOf(f), name) ?: error("Can't create $name")
         context.contentResolver.openOutputStream(doc.uri)!!.use { out -> f.inputStream().use { it.copyTo(out, 1 shl 16) } }
         val size = f.length(); f.delete()
         val label = (Settings.saveFolderLabel) + if (subFolder.isNotBlank()) "/$subFolder" else ""

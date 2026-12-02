@@ -209,6 +209,15 @@
     <string name="send_running">تتم مشاركة %1$d ملف. أبقِ هذه الشاشة مفتوحة.</string>
     <string name="send_stop">إيقاف المشاركة</string>
     <string name="web_title">Mownload: ملفات من هاتفك</string>
+    <string name="send_open_wifi">شبكة Wi-Fi هذه بلا كلمة مرور، لذا قد يرى من حولك ما ترسله. استخدم شبكة منزلك أو نقطة اتصال هاتفك بدلًا منها.</string>
+    <string name="send_security_note">لا يمكن استخدام هذا الرابط إلا من أول كمبيوتر يفتحه، وتتوقف المشاركة تلقائيًا بعد 10 دقائق.</string>
+
+    <!-- security -->
+    <string name="kids_locked_out">محاولات خاطئة كثيرة. حاول مرة أخرى بعد %1$d ثانية.</string>
+    <string name="vault_move_failed">تعذّر نقل هذا الملف إلى الخزنة، ولم يتغير الملف الأصلي.</string>
+    <string name="vault_private_video">فيديو خاص</string>
+    <string name="vault_private_audio">صوت خاص</string>
+    <string name="blocked_local_link">حفاظًا على أمانك، لا يفتح Mownload روابط شبكتك المنزلية أو هذا الهاتف.</string>
 
     <!-- kids-safe mode -->
     <string name="set_family">العائلة</string>

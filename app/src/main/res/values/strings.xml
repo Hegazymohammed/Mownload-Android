@@ -209,6 +209,15 @@
     <string name="send_running">Sharing %1$d files. Keep this screen open.</string>
     <string name="send_stop">Stop sharing</string>
     <string name="web_title">Mownload: files from your phone</string>
+    <string name="send_open_wifi">This Wi-Fi has no password, so people nearby could see what you send. Use your home Wi-Fi or your phone\'s hotspot instead.</string>
+    <string name="send_security_note">Only the first computer that opens this link can use it. Sharing stops by itself after 10 minutes.</string>
+
+    <!-- security -->
+    <string name="kids_locked_out">Too many wrong PINs. Try again in %1$d seconds.</string>
+    <string name="vault_move_failed">Couldn\'t move this file to the vault. The original wasn\'t changed.</string>
+    <string name="vault_private_video">Private video</string>
+    <string name="vault_private_audio">Private audio</string>
+    <string name="blocked_local_link">For your safety, Mownload doesn\'t open links to your home network or this phone.</string>
 
     <!-- kids-safe mode -->
     <string name="set_family">Family</string>

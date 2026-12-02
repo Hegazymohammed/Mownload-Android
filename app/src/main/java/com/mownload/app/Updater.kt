@@ -63,8 +63,26 @@ object Updater {
         }
     }
 
+    /**
+     * Security fix #12: only Mownload's own GitHub download links are ever opened (https, GitHub hosts,
+     * this repository) — a tampered update answer can't send the user to another site. Pure + unit-tested.
+     */
+    fun isTrustedDownload(url: String): Boolean {
+        val u = try { java.net.URI(url) } catch (_: Exception) { return false }
+        if (u.scheme != "https") return false
+        return when (u.host?.lowercase()) {
+            "github.com" -> u.path.orEmpty().startsWith("/Hegazymohammed/Mownload-Android/releases/download/")
+            "objects.githubusercontent.com", "release-assets.githubusercontent.com" -> true
+            else -> false
+        }
+    }
+
     /** Opens the APK link in the browser; Android shows its installer when the download finishes. */
     fun openDownload(context: Context, info: UpdateInfo) {
+        if (!isTrustedDownload(info.apkUrl)) {
+            _state.value = UpdateState.Failed(info, "untrusted download link")
+            return
+        }
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.apkUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: ActivityNotFoundException) {

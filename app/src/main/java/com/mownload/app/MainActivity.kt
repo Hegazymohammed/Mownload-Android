@@ -21,11 +21,11 @@ class MainActivity : FragmentActivity() {
         setContent { MownloadTheme { MainScreen(vm) } }
     }
 
-    /** The vault locks again whenever Mownload goes to the background. */
+    /** The vault and the kids-mode Settings lock again whenever Mownload goes to the background (fixes #5 #9). */
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations) Vault.setUnlocked(false)
-        // fix #5: changes are saved in batches; write anything pending now, in case Android closes the app
+        if (!isChangingConfigurations) { Vault.setUnlocked(false); KidsMode.relock() }
+        // changes are saved in batches; write anything pending now, in case Android closes the app
         Thread {
             DownloadManager.flush(); History.flush(); com.mownload.app.diag.EventLog.flush()
         }.start()
@@ -43,6 +43,6 @@ class MainActivity : FragmentActivity() {
         val link = Regex("https?://\\S+").find(text)?.value ?: return
         vm.url = link
         vm.tab = 1   // shared links open straight in the Download tab
-        vm.search()
+        vm.search(fromOtherApp = true)   // security fix #7: links from other apps can't point into your home network
     }
 }

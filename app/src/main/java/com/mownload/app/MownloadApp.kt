@@ -78,6 +78,8 @@ class MownloadApp : Application() {
                 val status = YoutubeDL.getInstance().updateYoutubeDL(this, YoutubeDL.UpdateChannel._STABLE)
                 Settings.markUpdateChecked()
                 Log.i(TAG, "yt-dlp update: $status")
+                // security fix #13: a freshly downloaded yt-dlp must match yt-dlp's published checksum
+                if (status == YoutubeDL.UpdateStatus.DONE) YtDlpVerifier.verifyInstalled(this)
             } catch (e: Exception) {
                 Log.w(TAG, "yt-dlp update skipped: ${e.message}")
             }
